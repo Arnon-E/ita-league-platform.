@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { resetDb } from './helpers';
@@ -130,6 +130,7 @@ describe('phase of an event', () => {
 });
 
 describe('matches of Israeli players abroad', () => {
+  afterEach(() => { vi.useRealTimers(); });
   beforeAll(resetDb);
   const NOW = new Date('2026-10-29T12:00:00Z');
   const A = '1595C1E2-4A15-4B56-B17B-B11CD58AC463';
@@ -161,6 +162,8 @@ describe('matches of Israeli players abroad', () => {
     const ev = await abroadEvent(db, A.toLowerCase());
     expect(ev!.results!.matches.map((x) => `${x.day} ${x.time}`)).toEqual(['2026-10-28 09:00', '2026-10-29 09:00', '2026-10-29 11:30']);
     expect(ev!.results!.days).toEqual(['2026-10-28', '2026-10-29']);
+    // the catalog lists events that ended within the last week: read it as of the sync day, not today
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-30T12:00:00Z') });
     expect((await abroadCatalog(db)).find((r) => r.id === A)!.israelis).toBe(3);
   });
 

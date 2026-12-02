@@ -241,11 +241,11 @@ export async function playerIdsByName(db: Db, seen: { name: string; gender: 'MAL
 }
 
 /** Tournaments abroad that have not ended and to which a player of this site is accepted: [{ id, name, city, country, start, end, label }]. */
-export async function abroadUpcomingOfPlayer(db: Db, playerId: string) {
+export async function abroadUpcomingOfPlayer(db: Db, playerId: string, now = new Date()) {
   const L = schema.abroadPlayerLinks, E = schema.abroadEvents;
   const links = await db.select({ key: L.key }).from(L).where(and(eq(L.playerId, playerId), inArray(L.status, ['AUTO', 'CONFIRMED'])));
   if (!links.length) return [];
   const mine = [...new Set(links.map((l) => l.key.split('|')[0]!))];
   return db.select({ id: E.id, name: E.name, city: E.city, country: E.country, start: E.startDate, end: E.endDate })
-    .from(E).where(and(sql`${E.registeredNames} && array[${sql.join(mine.map((k) => sql`${k}`), sql`, `)}]::text[]`, sql`${E.endDate} >= now()`)).orderBy(E.startDate).limit(10);
+    .from(E).where(and(sql`${E.registeredNames} && array[${sql.join(mine.map((k) => sql`${k}`), sql`, `)}]::text[]`, sql`${E.endDate} >= ${now.toISOString()}::timestamptz`)).orderBy(E.startDate).limit(10);
 }

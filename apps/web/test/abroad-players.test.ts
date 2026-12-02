@@ -132,7 +132,7 @@ describe('Israelis accepted to a tournament abroad', () => {
     expect(await importAbroadAcceptance(db, input, new Date('2026-11-10T12:00:00Z'))).toMatchObject({ links: { auto: 1 } });
     const accepted = await acceptedWithLinks(db, (await abroadEvent(db, E))!.acceptance!);
     expect(accepted[0]!.players[0]).toMatchObject({ name: 'Lia Winkler', born: 2014, player: { id: right.id } });
-    expect((await abroadUpcomingOfPlayer(db, right.id)).map((x) => x.name)).toEqual(['Lyttos Beach U12 International Tournament']);
+    expect((await abroadUpcomingOfPlayer(db, right.id, NOW)).map((x) => x.name)).toEqual(['Lyttos Beach U12 International Tournament']);
   });
 });
 
