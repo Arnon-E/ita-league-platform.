@@ -9,7 +9,7 @@ import { fmtScore } from '@/components/labels';
 import { MatchScore } from '@/components/MatchScore';
 import { tr } from '@/lib/i18n';
 import { countryInfo } from '@/lib/countries';
-import { abroadEvent, groupTable, phaseOf, type DrawMatch } from '@/services/abroad';
+import { abroadEvent, dedupeMatches, groupTable, phaseOf, type DrawMatch } from '@/services/abroad';
 import { acceptedWithLinks, drawGender, linkKey, playerIdsByName } from '@/services/abroad-players';
 import { catOf, catsPresent, drawActive, matchPending, pickCategory, pickTab, sortDraws, type AbroadCat, type AbroadTab } from '@/services/abroad-view';
 
@@ -27,7 +27,7 @@ export default async function AbroadEventPage({ params, searchParams }: { params
   const e = await abroadEvent(db, id);
   if (!e) notFound();
   const phase = phaseOf({ start: e.startDate, end: e.endDate });
-  const matches = e.results?.matches ?? [];
+  const matches = dedupeMatches(e.results?.matches ?? []);
   const days = [...new Set(matches.map((m) => m.day))].sort().reverse(); // the latest day first
   const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('he-IL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'numeric' });
   const range = `${e.startDate.toLocaleDateString('he-IL', { timeZone: TZ, day: 'numeric', month: 'numeric' })} – ${e.endDate.toLocaleDateString('he-IL', { timeZone: TZ })}`;

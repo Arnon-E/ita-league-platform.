@@ -181,6 +181,25 @@ export async function importAbroadAcceptance(db: Db, input: AbroadAcceptanceIn, 
   return stats;
 }
 
+/**
+ * The same pairing in the same round is one match. Tennis Europe can list it on several days (the day it was first scheduled, the days it was moved
+ * to, and again with its result), and the same score then showed under each day. One entry is kept: the first day that carries the result, or,
+ * while it has not been played, the latest day it is listed.
+ */
+export function dedupeMatches<T extends { day: string; draw: string; stage: string; time: string; a: { names: string[] }; b: { names: string[] }; sets: number[][] }>(ms: T[]): T[] {
+  const key = (m: T) => [m.draw, m.stage, ...[m.a.names.join('/'), m.b.names.join('/')].map((s) => s.toLowerCase()).sort()].join('|');
+  const best = new Map<string, T>();
+  for (const m of ms) {
+    const k = key(m), cur = best.get(k);
+    if (!cur) { best.set(k, m); continue; }
+    const mp = m.sets.length > 0, cp = cur.sets.length > 0;
+    const later = m.day > cur.day || (m.day === cur.day && m.time > cur.time);
+    if (mp && !cp) best.set(k, m);
+    else if (mp && cp ? !later : !mp && !cp && later) best.set(k, m);
+  }
+  return ms.filter((m) => best.get(key(m)) === m);
+}
+
 /** Puts the days that were read into each event's results, leaving the days that were not read as they were (the hourly refresh reads only today and yesterday). */
 export async function importAbroadResults(db: Db, input: AbroadResultsIn, now = new Date()) {
   const t = schema.abroadEvents;
@@ -190,7 +209,7 @@ export async function importAbroadResults(db: Db, input: AbroadResultsIn, now = 
   const byId = new Map(have.map((h) => [h.id, h.results]));
   const rows = input.results.filter((r) => byId.has(r.id)).map((r) => {
     const keep = (byId.get(r.id)?.matches ?? []).filter((m) => !r.days.includes(m.day));
-    const matches = [...keep, ...r.matches].sort((x, y) => x.day.localeCompare(y.day) || x.time.localeCompare(y.time)).slice(-400);
+    const matches = dedupeMatches([...keep, ...r.matches]).sort((x, y) => x.day.localeCompare(y.day) || x.time.localeCompare(y.time)).slice(-400);
     const days = [...new Set([...(byId.get(r.id)?.days ?? []), ...r.days])].sort();
     stats.events++; stats.matches += matches.length;
     return { id: r.id, results: { updated: now.toISOString(), days, matches, draws: r.draws ?? byId.get(r.id)?.draws ?? [] }, names: [...new Set(israelisIn(matches, 2000, null).map((p) => linkKey(p.name, p.gender).split('|')[0]!))] };

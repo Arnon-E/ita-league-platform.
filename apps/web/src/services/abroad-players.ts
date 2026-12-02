@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { schema, type Db } from '@/db';
 import type { Actor } from '@/lib/auth';
 import { assertCan } from '@/lib/permissions';
-import type { ResultMatch } from '@/services/abroad';
+import { dedupeMatches, type ResultMatch } from '@/services/abroad';
 
 /**
  * Israeli players seen at tournaments abroad (Latin names, no ids) linked to the players this site knows (Hebrew names). The match is made on the sound of the
@@ -165,7 +165,7 @@ export async function abroadResultsOfNames(db: Db, mine: Set<string>) {
     .from(E).where(sql`${E.israeliNames} && array[${sql.join([...mine].map((k) => sql`${k}`), sql`, `)}]::text[]`).orderBy(sql`${E.startDate} desc`).limit(12);
   return events.map((e) => ({
     event: { id: e.id, name: e.name, city: e.city, country: e.country, start: e.start, end: e.end },
-    matches: (e.results?.matches ?? []).flatMap((m) => {
+    matches: dedupeMatches(e.results?.matches ?? []).flatMap((m) => {
       const own = (s: ResultMatch['a']) => s.names.some((n, i) => (s.cc[i] ?? s.cc[0]) === 'ISR' && mine.has(nameKey(n)));
       const a = own(m.a), b = own(m.b);
       if (!a && !b) return [];

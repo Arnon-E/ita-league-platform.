@@ -134,7 +134,7 @@ describe('matches of Israeli players abroad', () => {
   const NOW = new Date('2026-10-29T12:00:00Z');
   const A = '1595C1E2-4A15-4B56-B17B-B11CD58AC463';
   const base = { venue: '', city: 'Villingen', country: 'Germany', surface: '', category: 'Category 3', age: 14, closed: false, entryOpens: null, entryDeadline: null, withdrawalDeadline: null, fee: '', hospitality: '', indoor: null, url: 'https://example.org/x' };
-  const m = (day: string, time: string, isr: boolean) => ({ day, draw: 'BS14 - Boys Singles 14 Main Draw', stage: 'Round of 16', court: 'C 1', time, a: { names: ['Luka BOH'], cc: [isr ? 'ISR' : 'SLO'], won: false, msg: '' }, b: { names: ['Constantin SZPAKOWSKI'], cc: ['GER'], won: true, msg: '' }, sets: [[6, 4], [2, 6], [4, 6]] });
+  const m = (day: string, time: string, isr: boolean) => ({ day, draw: 'BS14 - Boys Singles 14 Main Draw', stage: 'Round of 16', court: 'C 1', time, a: { names: ['Luka BOH'], cc: [isr ? 'ISR' : 'SLO'], won: false, msg: '' }, b: { names: [`Constantin SZPAKOWSKI ${day}${time}`], cc: ['GER'], won: true, msg: '' }, sets: [[6, 4], [2, 6], [4, 6]] });
 
   it('reads the nation of each player and the match days of an event from the real pages', () => {
     const day = readFileSync(new URL('./fixtures/te-day.html', import.meta.url), 'utf8');
