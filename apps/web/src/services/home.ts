@@ -125,7 +125,7 @@ async function myPeople(db: Db, actor: Actor) {
       .sort((a, b) => (a.scheduledStart?.getTime() ?? Infinity) - (b.scheduledStart?.getTime() ?? Infinity));
     const docs = await checkDocuments(db, p.id, now);
     const entered = ownEntries.filter((x) => x.e.playerId === p.id && x.e.status !== 'WITHDRAWN' && x.e.status !== 'REJECTED');
-    const myTournaments = entered.filter((x) => x.t.endDate >= now && x.t.status !== 'FINISHED').sort((a, b) => a.t.startDate.getTime() - b.t.startDate.getTime())
+    const myTournaments = entered.filter((x) => x.t.endDate >= now).sort((a, b) => a.t.startDate.getTime() - b.t.startDate.getTime())
       .map((x) => ({ id: x.t.id, name: x.t.name, start: x.t.startDate, category: x.c.name, status: x.e.status, payment: x.e.paymentStatus }));
     const todo: string[] = [];
     if (!docs.ok) todo.push(`DOCS:${docs.missing.join(',')}`);
