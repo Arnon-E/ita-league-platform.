@@ -210,7 +210,7 @@ const EN: Record<string, string> = {
   '← חזרה לתחרות': '← Back to tournament', 'בית, מחזור': 'Group, round', 'הדחה, סיבוב': 'Knockout, round', 'הטוב מ-3 סטים': 'Best of 3 sets',
   ', הכרעה בסופר-טייברייק': ', deciding set is a super tiebreak', 'טרם התחיל': 'Not started', 'משחק חי · הדף מתרענן אוטומטית': 'Live match · this page refreshes automatically',
   'מנצח/ת:': 'Winner:', 'המשחק עדיין לא מוכן: ממתין לסיום משחקים קודמים.': 'Match not ready yet: waiting for earlier matches to finish.', 'משחק חי': 'Live match',
-  'כללי': 'Overall', 'עד גיל': 'Under', 'סינון': 'Filter',
+  'כללי': 'Overall', 'הדירוג בקבוצת הגיל מתוך': 'Rank in age group, out of', 'לפי 6 התוצאות הטובות ב-52 השבועות האחרונים': 'Based on the best 6 results in the last 52 weeks', 'עד גיל': 'Under', 'סינון': 'Filter',
   'תוצאות': 'Results', 'מועדון: ': 'Club: ', 'ניצחון': 'Win', 'הפסד': 'Loss', 'טרם שוחק': 'Not played', 'הסתיים': 'Completed',
   // site text that was missing from the dictionary (found on the English pages, 2026-10)
   '(קבוע)': '(fixed)', 'אושר': 'Approved', 'איגוד הטניס — ניהול ליגות': 'Israel Tennis Association', 'אימייל או שם משתמש': 'Email or username', 'אין הרשאה ליצור תחרות': 'You don\'t have permission to create a tournament',

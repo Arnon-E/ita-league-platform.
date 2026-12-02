@@ -3,9 +3,9 @@ import { schema, type Db } from '@/db';
 import type { Actor } from '@/lib/auth';
 import { checkDocuments, ownedPlayerIds } from '@/services/entries';
 import { childLoginName, isChildActor, pendingSuggestions } from '@/services/children';
-import { playerProfile } from '@/services/public';
+import { playerProfile, AGE_GROUPS } from '@/services/public';
 import { ineligibleReason } from '@/services/eligibility';
-import { playerRanks } from '@/services/ranking-sql';
+import { playerRanks, playerAgeRanks } from '@/services/ranking-sql';
 
 const { players, guardians, categories, tournaments, entries, matches, documents, claimRequests, tournamentStaff, users } = schema;
 
@@ -70,6 +70,7 @@ async function myPeople(db: Db, actor: Actor) {
 
   const now = new Date();
   const ranks = await playerRanks(db, mine.map((x) => x.p.id));
+  const ageRanks = await playerAgeRanks(db, mine.map((x) => x.p.id), AGE_GROUPS);
 
   const open = await db.select({ c: categories, t: tournaments }).from(categories)
     .innerJoin(tournaments, eq(tournaments.id, categories.tournamentId)).where(eq(tournaments.status, 'REGISTRATION_OPEN'));
@@ -124,7 +125,8 @@ async function myPeople(db: Db, actor: Actor) {
       .sort((a, b) => (a.scheduledStart?.getTime() ?? Infinity) - (b.scheduledStart?.getTime() ?? Infinity));
     const docs = await checkDocuments(db, p.id, now);
     const entered = ownEntries.filter((x) => x.e.playerId === p.id && x.e.status !== 'WITHDRAWN' && x.e.status !== 'REJECTED');
-    const nextTournament = entered.filter((x) => x.t.endDate >= now).sort((a, b) => a.t.startDate.getTime() - b.t.startDate.getTime())[0];
+    const myTournaments = entered.filter((x) => x.t.endDate >= now && x.t.status !== 'FINISHED').sort((a, b) => a.t.startDate.getTime() - b.t.startDate.getTime())
+      .map((x) => ({ id: x.t.id, name: x.t.name, start: x.t.startDate, category: x.c.name, status: x.e.status, payment: x.e.paymentStatus }));
     const todo: string[] = [];
     if (!docs.ok) todo.push(`DOCS:${docs.missing.join(',')}`);
     for (const x of entered) if (x.e.source !== 'loglig' && x.e.paymentStatus === 'UNPAID' && x.t.feeAgorot > 0 && x.t.endDate > now) todo.push(`PAY:${x.t.name}`);
@@ -132,12 +134,12 @@ async function myPeople(db: Db, actor: Actor) {
       id: p.id, name: `${p.firstName} ${p.lastName}`, relation, gender: p.gender, birthYear: by,
       childLogin: relation === 'CHILD' ? await childLoginName(db, p.id) : null,
       age: now.getUTCFullYear() - by, club: d?.club ?? null,
-      rank: row?.rank ?? null, points: row?.points ?? 0, wins: d?.wins ?? 0, losses: d?.losses ?? 0,
+      rank: row?.rank ?? null, ageRank: ageRanks.get(p.id) ?? null, points: row?.points ?? 0, wins: d?.wins ?? 0, losses: d?.losses ?? 0,
       form: played.slice(0, 5).map((m) => mineEntry(m.winnerEntryId)),
       nextMatch: upcoming[0] ? toRow(upcoming[0]) : null,
       recent: played.slice(0, 3).map(toRow),
       results,
-      nextTournament: nextTournament ? { id: nextTournament.t.id, name: nextTournament.t.name, start: nextTournament.t.startDate, category: nextTournament.c.name, status: nextTournament.e.status, payment: nextTournament.e.paymentStatus } : null,
+      myTournaments,
       docsOk: docs.ok, missingDocs: docs.missing, todo,
       canRegister: open
         .filter(({ c, t }) => !ineligibleReason(p, c, t) && !entered.some((x) => x.c.id === c.id))

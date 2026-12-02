@@ -69,7 +69,7 @@ describe('registered players from Loglig rosters', () => {
     expect(linked.id).toBe(known!.id);
     const home = await myHome(db, parent);
     const kid = home.people.find((x) => x.id === known!.id)!;
-    expect(kid.nextTournament?.name).toBe("סבב זוגות מס' 2 2026");
+    expect(kid.myTournaments[0]?.name).toBe("סבב זוגות מס' 2 2026");
     expect(kid.todo.some((x) => x.startsWith('PAY:'))).toBe(false);
     const [mine] = await db.select().from(schema.entries).where(and(eq(schema.entries.playerId, known!.id), eq(schema.entries.categoryId, c12!.id)));
     await expect(cancelMyEntry(db, parent, mine!.id)).rejects.toThrow('Loglig');

@@ -5,7 +5,7 @@ import { resetDb } from './helpers';
 import { devSeed } from '@/services/devtools';
 import { rankingFor } from '@/services/rankings';
 import { ensureDefaultRuleSet, loadRuleSet } from '@/services/rules';
-import { playerRanks, rankingPage, refreshRankingSnapshot } from '@/services/ranking-sql';
+import { playerAgeRanks, playerRanks, rankingPage, refreshRankingSnapshot } from '@/services/ranking-sql';
 import { sql } from 'drizzle-orm';
 
 const { players, clubs } = schema;
@@ -84,6 +84,20 @@ describe('ranking computed in SQL equals the JavaScript ranking', () => {
     expect(got.size).toBe(pick.length);
     for (const p of pick) expect(got.get(p.playerId)).toMatchObject({ rank: p.rank, counted: p.counted, points: expect.closeTo(p.points, 2) });
     expect((await playerRanks(db, [])).size).toBe(0);
+  });
+
+  it('a player rank in their age group matches the ranking page filtered by that age', async () => {
+    const groups = [12, 14, 16, 18] as const;
+    const year = new Date().getUTCFullYear();
+    let checked = 0;
+    for (const gender of ['MALE', 'FEMALE'] as const) {
+      const page = await rankingPage(db, { gender, age: 14, limit: 500 });
+      const pick = page.rows.filter((_, i) => i % 15 === 0).filter((r) => year - info.get(r.playerId)!.birth.getUTCFullYear() > 12);
+      const got = await playerAgeRanks(db, pick.map((r) => r.playerId), groups);
+      for (const r of pick) { expect(got.get(r.playerId)).toMatchObject({ rank: r.rank, ageGroup: 14, total: page.total }); checked++; }
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect((await playerAgeRanks(db, [], groups)).size).toBe(0);
   });
 
   it('row details are the player\'s name and club', async () => {

@@ -21,10 +21,10 @@ describe('cancelled tournaments', () => {
     const c = await addCategory(db, fed, t.id, { name: 'U14', gender: 'MALE' });
     await setStatus(db, fed, t.id, 'REGISTRATION_OPEN');
     await registerEntry(db, parent, c.id, kid.id);
-    expect((await myHome(db, parent)).people[0]?.nextTournament?.name).toBe('תחרות לביטול');
+    expect((await myHome(db, parent)).people[0]?.myTournaments[0]?.name).toBe('תחרות לביטול');
 
     await setStatus(db, fed, t.id, 'CANCELLED');
-    expect((await myHome(db, parent)).people[0]?.nextTournament).toBeNull();
+    expect((await myHome(db, parent)).people[0]?.myTournaments).toEqual([]);
     await expect(addCategory(db, fed, t.id, { name: 'U16', gender: 'MALE' })).rejects.toThrow('בוטלה');
 
     await setStatus(db, fed, t.id, 'DRAFT');

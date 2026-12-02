@@ -94,6 +94,26 @@ export function rankingPage(db: Db, o: { gender: Gender; age?: number; clubId?: 
   });
 }
 
+/** Rank of these players inside their own age group (the smallest of `groups` that holds their age, same rule as the "up to age N" ranking filter), with that group's size. Players older than every group are left out. */
+export async function playerAgeRanks(db: Db, ids: string[], groups: readonly number[]): Promise<Map<string, { rank: number; ageGroup: number; total: number }>> {
+  const out = new Map<string, { rank: number; ageGroup: number; total: number }>();
+  const unique = [...new Set(ids)];
+  if (!unique.length) return out;
+  await ensureSnapshot(db);
+  const list = sql.join(unique.map((i) => sql`${i}`), sql`, `);
+  const grp = sql.join(groups.map((g) => sql`${g}`), sql`, `);
+  const age = (c: string) => sql.raw(`(extract(year from now() at time zone 'UTC') - extract(year from ${c} at time zone 'UTC'))`);
+  const rows = (await db.execute(sql`
+    select p.id as "playerId", g.grp as "ageGroup",
+      (select count(*)::int from ranking_snapshot x join players q on q.id = x.player_id where x.gender = me.gender and x.rank <= me.rank and ${age('q.birth_date')} <= g.grp) as rank,
+      (select count(*)::int from ranking_snapshot x join players q on q.id = x.player_id where x.gender = me.gender and ${age('q.birth_date')} <= g.grp) as total
+    from players p join ranking_snapshot me on me.player_id = p.id
+    cross join lateral (select min(v)::int as grp from unnest(array[${grp}]::int[]) v where v >= ${age('p.birth_date')}) g
+    where p.id in (${list}) and g.grp is not null`)) as unknown as { playerId: string; ageGroup: number; rank: number; total: number }[];
+  for (const r of rows) out.set(r.playerId, { rank: r.rank, ageGroup: r.ageGroup, total: r.total });
+  return out;
+}
+
 /** National rank and points of just these players (either gender), straight from the stored ranking: for profile cards, lists and "my home". */
 export async function playerRanks(db: Db, ids: string[]): Promise<Map<string, { rank: number; points: number; counted: number }>> {
   const out = new Map<string, { rank: number; points: number; counted: number }>();

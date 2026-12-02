@@ -55,11 +55,12 @@ export function MyHome({ home, t }: { home: Home; t: (s: string) => string }) {
               </div>
             </div>
             <div className="mh-stats">
-              <Link href="/rankings"><b>{p.rank ? `#${p.rank}` : '—'}</b><small>{t('דירוג')}</small></Link>
+              <Link href={p.ageRank ? `/rankings?g=${p.gender}&age=${p.ageRank.ageGroup}` : '/rankings'} title={p.rank ? `${t('דירוג ארצי')} #${p.rank}` : undefined}><b>{p.ageRank ? `#${p.ageRank.rank}` : p.rank ? `#${p.rank}` : '—'}</b><small>{p.ageRank ? `${t('עד גיל')} ${p.ageRank.ageGroup}` : t('דירוג')}</small></Link>
               <span><b>{p.points}</b><small>{t('נקודות')}</small></span>
               <span><b dir="ltr">{p.wins}/{p.losses}</b><small>{t('נצ׳/הפ׳')}</small></span>
               {p.form.length > 0 && <span className="pform" aria-label={t('משחקים אחרונים')}>{p.form.map((w, i) => <i key={i} className={w ? 'w' : 'l'}>{t(w ? 'נ' : 'ה')}</i>)}</span>}
             </div>
+            {p.rank && p.ageRank && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{t('הדירוג בקבוצת הגיל מתוך')} {p.ageRank.total} · {t('דירוג ארצי')} #{p.rank} · {t('לפי 6 התוצאות הטובות ב-52 השבועות האחרונים')}</p>}
             {!home.isChild && p.todo.length > 0 && (
               <div className="mh-todo">
                 {p.todo.map((x, i) => x.startsWith('DOCS:')
@@ -73,10 +74,14 @@ export function MyHome({ home, t }: { home: Home; t: (s: string) => string }) {
                 <span className="muted">{p.nextMatch.tournament}{p.nextMatch.start ? ` · ${fmtTime(new Date(p.nextMatch.start))}` : ''}{p.nextMatch.court ? ` · ${t('מגרש')} ${p.nextMatch.court}` : ''}</span>
               </div>
             )}
-            {p.nextTournament && (
-              <div className="mh-row"><small className="muted">{t('התחרות הבאה')}</small>
-                <Link href={`/tournaments/${p.nextTournament.id}`}><strong>{p.nextTournament.name}</strong></Link>
-                <span className="muted">{fmtDate(new Date(p.nextTournament.start))} · {p.nextTournament.category}</span>
+            {p.myTournaments.length > 0 && (
+              <div className="mh-row"><small className="muted">{t(p.myTournaments.length > 1 ? 'התחרויות שלי' : 'התחרות הבאה')}</small>
+                {p.myTournaments.map((x, i) => (
+                  <div key={`${x.id}-${i}`}>
+                    <Link href={`/tournaments/${x.id}`}><strong>{x.name}</strong></Link>
+                    <span className="muted"> {fmtDate(new Date(x.start))} · {x.category}</span>
+                  </div>
+                ))}
               </div>
             )}
             {p.results.length > 0 && (
