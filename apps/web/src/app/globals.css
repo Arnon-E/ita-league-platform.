@@ -473,6 +473,12 @@ details.acct .out:hover{background:var(--badbg)}
 .mh-todo{display:flex;gap:6px;flex-wrap:wrap}
 .mh-row{display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--line)}
 .mh-row .pill{align-self:flex-start;margin-top:4px}
+.mh-comps{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.mh-comp{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:18px;background:var(--surface2);border:2px solid var(--volt);color:var(--text);text-decoration:none;transition:transform .15s var(--ease),box-shadow .15s var(--ease)}
+.mh-comp:hover{box-shadow:0 6px 18px rgba(10,31,68,.12)}.mh-comp:active{transform:scale(.99)}
+.mh-comp strong{font-family:var(--display);font-size:19px;line-height:1.25;letter-spacing:-.01em}
+.mh-comp-top,.mh-comp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mh-comp .go{font-weight:700;color:var(--ink)}
 .mh-res{display:flex;align-items:center;gap:8px;padding:3px 0;flex-wrap:wrap}
 .mh-results{margin-top:6px}.mh-results .sbcard{margin-bottom:0}
 

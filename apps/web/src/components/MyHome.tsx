@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { myHome } from '@/services/home';
-import { fmtDate, fmtTime } from '@/components/labels';
+import { fmtDate, fmtTime, STATUS } from '@/components/labels';
 import { MatchScore, matchWhen } from '@/components/MatchScore';
 import { Fold } from '@/components/Fold';
 import { answerSuggestionAction } from '@/app/actions2';
@@ -68,20 +68,25 @@ export function MyHome({ home, t }: { home: Home; t: (s: string) => string }) {
                   : <Link key={i} href="/me" className="pill warn">{t('ממתין לתשלום')}: {x.slice(4)}</Link>)}
               </div>
             )}
+            {p.myTournaments.length > 0 && (
+              <div className="mh-comps">
+                <small className="muted">{t(p.myTournaments.length > 1 ? 'התחרויות שלי' : 'התחרות שלי')}</small>
+                {p.myTournaments.map((x, i) => {
+                  const [label, tone] = STATUS[x.phase] ?? ['', ''];
+                  return (
+                    <Link key={`${x.id}-${i}`} href={`/tournaments/${x.id}`} className="mh-comp">
+                      <span className="mh-comp-top">{label && <span className={`pill ${tone}`}>{t(label)}</span>}<span className="muted">{fmtDate(new Date(x.start))} – {fmtDate(new Date(x.end))}</span></span>
+                      <strong>{x.name}</strong>
+                      <span className="mh-comp-foot"><span className="muted">{x.category}</span><span className="go">{t('לדף התחרות')} ‹</span></span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
             {p.nextMatch && (
               <div className="mh-row"><small className="muted">{t('המשחק הבא')}</small>
                 <strong>{p.nextMatch.opponent ?? t('יתברר')}</strong>
                 <span className="muted">{p.nextMatch.tournament}{p.nextMatch.start ? ` · ${fmtTime(new Date(p.nextMatch.start))}` : ''}{p.nextMatch.court ? ` · ${t('מגרש')} ${p.nextMatch.court}` : ''}</span>
-              </div>
-            )}
-            {p.myTournaments.length > 0 && (
-              <div className="mh-row"><small className="muted">{t(p.myTournaments.length > 1 ? 'התחרויות שלי' : 'התחרות הבאה')}</small>
-                {p.myTournaments.map((x, i) => (
-                  <div key={`${x.id}-${i}`}>
-                    <Link href={`/tournaments/${x.id}`}><strong>{x.name}</strong></Link>
-                    <span className="muted"> {fmtDate(new Date(x.start))} · {x.category}</span>
-                  </div>
-                ))}
               </div>
             )}
             {p.results.length > 0 && (

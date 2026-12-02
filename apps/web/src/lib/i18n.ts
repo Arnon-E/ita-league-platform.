@@ -244,7 +244,7 @@ const EN: Record<string, string> = {
   'הרישום אושר': 'Entry approved', 'הרישום בוטל': 'Entry cancelled', 'הרשמה לתחרות': 'Register for the tournament', 'הרשמה פתוחה וקרובות': 'Open registration and upcoming',
   'הרשמות ב-90 הימים הקרובים': 'Registrations in the next 90 days', 'הרשמות שלי': 'My registrations', 'השאר אותי מחובר': 'Keep me signed in', 'השחקן נרשם': 'The player is registered',
   'השחקן שויך לחשבון שלך': 'The player is linked to your account', 'השיוך בוטל': 'Link removed', 'התוצאה החיה עודכנה': 'Live score updated', 'התוצאה נשמרה': 'Result saved',
-  'התחלה': 'Start', 'התחרויות שלי': 'My tournaments', 'התחרות הבאה': 'Next tournament', 'התמונה הוסרה': 'Photo removed', 'התמונה נוספה': 'Photo added', 'התנתקות מכל המכשירים': 'Log out on all devices',
+  'התחלה': 'Start', 'התחרויות שלי': 'My tournaments', 'התחרות הבאה': 'Next tournament', 'התחרות שלי': 'My tournament', 'לדף התחרות': 'Open tournament', 'התמונה הוסרה': 'Photo removed', 'התמונה נוספה': 'Photo added', 'התנתקות מכל המכשירים': 'Log out on all devices',
   'התראות': 'Notifications', 'התשלום נרשם': 'Payment recorded', 'זה ילד/ה שלי': 'This is my child', 'זכר': 'Male', 'חובה להזין שמות מגרשים': 'Enter the court names',
   'חובה למלא שם מתקן': 'Enter the venue name', 'חזרה לחשבון שלי': 'Back to my account', 'חזרה לכניסה': 'Back to log in', 'חיפוש או סינון מציגים את כולן.': 'A search or filter shows them all.',
   'חיפוש מועדון או עיר': 'Search a club or city', 'חיפוש תחרות, שחקן או מועדון': 'Search a tournament, player or club', 'חיפושים מהירים': 'Quick searches',

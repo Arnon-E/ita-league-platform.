@@ -126,7 +126,9 @@ async function myPeople(db: Db, actor: Actor) {
     const docs = await checkDocuments(db, p.id, now);
     const entered = ownEntries.filter((x) => x.e.playerId === p.id && x.e.status !== 'WITHDRAWN' && x.e.status !== 'REJECTED');
     const myTournaments = entered.filter((x) => x.t.endDate >= now).sort((a, b) => a.t.startDate.getTime() - b.t.startDate.getTime())
-      .map((x) => ({ id: x.t.id, name: x.t.name, start: x.t.startDate, category: x.c.name, status: x.e.status, payment: x.e.paymentStatus }));
+      .map((x) => ({ id: x.t.id, name: x.t.name, start: x.t.startDate, category: x.c.name, end: x.t.endDate, status: x.e.status, payment: x.e.paymentStatus,
+        // a label that says finished while the dates are still running is stale: show it as under way once it has started
+        phase: x.t.status === 'FINISHED' ? (x.t.startDate <= now ? 'IN_PROGRESS' : 'DRAWN') : x.t.status }));
     const todo: string[] = [];
     if (!docs.ok) todo.push(`DOCS:${docs.missing.join(',')}`);
     for (const x of entered) if (x.e.source !== 'loglig' && x.e.paymentStatus === 'UNPAID' && x.t.feeAgorot > 0 && x.t.endDate > now) todo.push(`PAY:${x.t.name}`);
