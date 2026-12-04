@@ -279,7 +279,12 @@ async function Overview({ d, manage, compact = false, registered = false }: { d:
   const itf = teEvent || !/\bITF\b/.test(t.name) ? null : await itfEventFor(db, { name: t.name, start: t.startDate, end: t.endDate }).catch(() => null);
   const facts: [string, React.ReactNode][] = [
     ['תאריכים', `${fmtDate(t.startDate)} – ${fmtDate(t.endDate)} · ${days} ${tt('ימים')}`],
-    ...(venue ? [['מקום', [venue.name, venue.city].filter(Boolean).join(', ')] as [string, string]] : []),
+    // the address opens Waze, ready to navigate (the universal link opens the app on a phone and the web page elsewhere)
+    ...(venue ? [['מקום', (
+      <a href={`https://waze.com/ul?q=${encodeURIComponent([venue.city, venue.name].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="waze">
+        <u>{[venue.name, venue.city].filter(Boolean).join(', ')}</u> <span className="pill ok" style={{ marginInlineStart: 6 }}>{tt('ניווט ב-Waze')}</span>
+      </a>
+    )] as [string, React.ReactNode]] : []),
     ['סוג', `${tt(LEVEL[t.level] ?? '')} · ${tt(FORMAT[t.format] ?? '')}`],
     ...(t.feeAgorot > 0 ? [['דמי השתתפות', `₪${(t.feeAgorot / 100).toFixed(0)}`] as [string, string]] : []),
     ...(t.status === 'PLANNED' ? [] : [['קטגוריות', `${cats.length}${confirmed ? ` · ${confirmed} ${tt('משתתפים מאושרים')}` : ''}`] as [string, string]]),
