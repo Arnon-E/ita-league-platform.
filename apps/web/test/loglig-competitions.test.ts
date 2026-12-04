@@ -398,3 +398,19 @@ describe('loglig competition mirror', () => {
     expect(all.filter((x) => x.firstName === 'בבושקין' && x.lastName === 'אילן')).toHaveLength(0);
   });
 });
+
+describe('a run where the source gave no draws', () => {
+  it('leaves a competition that already has its matches exactly as it was', async () => {
+    const input = validateCompetitionImport({ ...doc, name: 'אליפות שאין לה הגרלה היום' });
+    await importCompetition(db, input, new Date('2026-09-19T10:00:00Z'));
+    const [t] = await db.select().from(schema.tournaments).where(eq(schema.tournaments.name, 'אליפות שאין לה הגרלה היום'));
+    const count = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(schema.matches).innerJoin(schema.categories, eq(schema.categories.id, schema.matches.categoryId)).where(eq(schema.categories.tournamentId, t!.id)))[0]!.n;
+    const before = await count();
+    expect(before).toBeGreaterThan(0);
+    // the same competition again, its planned categories only (the draw pages were down for that run)
+    const empty = validateCompetitionImport({ ...doc, name: 'אליפות שאין לה הגרלה היום', categories: doc.categories.map((c) => ({ ...c, matches: [] })) });
+    expect(await importCompetition(db, empty, new Date('2026-09-19T11:00:00Z'))).toMatchObject({ skipped: true });
+    expect(await count()).toBe(before);
+    expect((await db.select().from(schema.tournaments).where(eq(schema.tournaments.id, t!.id)))[0]!.status).toBe('IN_PROGRESS');
+  });
+});

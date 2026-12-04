@@ -182,6 +182,12 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
     const sameTePage = teUrl ? near.find((t) => t.sourceUrl === teUrl) : undefined;
     const existing = sameTePage ?? near.find((t) => t.name === input.name && +t.startDate === +start)
       ?? near.filter((t) => t.name === input.name || sameEvent(t.name, input.name)).sort((x, y) => Number(!!y.sourceUrl) - Number(!!x.sourceUrl))[0];
+    // a read where the source gave no draws at all (its draw pages were down for the run) must not wipe what an earlier run mirrored:
+    // a competition that already has matches is left exactly as it is, until a run brings its draws again
+    if (existing && !input.resultsOnly && !drawn) {
+      const [has] = await tx.select({ id: schema.matches.id }).from(schema.matches).innerJoin(schema.categories, eq(schema.categories.id, schema.matches.categoryId)).where(eq(schema.categories.tournamentId, existing.id)).limit(1);
+      if (has) { stats.skipped = true; return; }
+    }
     const fields = {
       endDate: end, status: status as 'FINISHED', level: input.level, section: input.section ?? 'YOUTH', feeAgorot: Math.round(input.feeShekel * 100), venueId,
       sourceUrl: input.sourceUrl || null, registerUrl: input.registerUrl || null, registrationCloses: closes,
