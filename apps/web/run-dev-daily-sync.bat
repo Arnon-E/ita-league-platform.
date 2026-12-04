@@ -13,7 +13,19 @@ set "URL=https://ita-league-platform-jpgi-git-dev-arnonerez1-4924s-projects.verc
 set "RUN=node --env-file="%ENVFILE%" --import file:///%HERE%/scripts/loglig-sync/_bypass.mjs"
 echo ===== %date% %time% ===== >> "%DEVDIR%\daily-sync.log"
 %RUN% scripts\loglig-sync\rankings.mjs --push --url %URL% >> "%DEVDIR%\daily-sync.log" 2>&1
-%RUN% scripts\loglig-sync\competitions.mjs --list all --all --recent 21 --push --url %URL% >> "%DEVDIR%\daily-sync.log" 2>&1
+set PASS=1
+:comp
+%RUN% scripts\loglig-sync\competitions.mjs --list all --all --recent 21 --push --url %URL% > "%DEVDIR%\competitions-run.log" 2>&1
+type "%DEVDIR%\competitions-run.log" >> "%DEVDIR%\daily-sync.log"
+rem a Loglig draw page that could not be read (the site down for a moment) is tried again: up to 3 passes, 10 minutes apart
+findstr /c:"DRAW PAGE FAILED" "%DEVDIR%\competitions-run.log" >nul
+if errorlevel 1 goto compdone
+if %PASS% GEQ 3 goto compdone
+set /a PASS=%PASS%+1
+echo !! draw pages failed, the competitions run again in 10 minutes (pass %PASS% of 3) >> "%DEVDIR%\daily-sync.log"
+ping -n 601 127.0.0.1 >nul
+goto comp
+:compdone
 %RUN% scripts\loglig-sync\dedupe.mjs --url %URL% >> "%DEVDIR%\daily-sync.log" 2>&1
 %RUN% scripts\loglig-sync\rosters.mjs --push --url %URL% >> "%DEVDIR%\daily-sync.log" 2>&1
 %RUN% scripts\loglig-sync\photos.mjs --push --limit 300 --url %URL% >> "%DEVDIR%\daily-sync.log" 2>&1

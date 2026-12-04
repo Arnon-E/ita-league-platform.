@@ -168,6 +168,21 @@ function trimOutliers(dates) {
   return dates.slice(lo, hi + 1);
 }
 
+// Draw pages the app lists: a page that does not exist for a season answers HTTP 500/404 (try the next season); anything else (the site down, a timeout,
+// 429/502/503/504) is a failed read and is tried again a few times, then reported loudly: a run that silently saw "no draws" used to push empty competitions.
+const drawFailures = [];
+async function readDrawPage(teamId, season, title) {
+  const url = `https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${teamId}?seasonId=${season}`;
+  for (let attempt = 1; ; attempt++) {
+    try { return parseCategoryPage(await get(url, 1)); } catch (e) {
+      const msg = String(e.message);
+      if (/^(404|500) /.test(msg)) return null; // no such page for this season
+      if (attempt >= 4) { drawFailures.push({ title, teamId, season, msg: msg.slice(0, 80) }); console.warn(`  !! DRAW PAGE FAILED after ${attempt} tries: ${title} (category ${teamId}, season ${season}): ${msg.slice(0, 80)}`); return null; }
+      await sleep(2000 * attempt * attempt);
+    }
+  }
+}
+
 async function mergeAppCompetitions(docs) {
   // --seasons all: every season the app knows (history); default: the two newest
   let seasonIds = SEASONS.recent;
@@ -186,10 +201,8 @@ async function mergeAppCompetitions(docs) {
       for (const c of a.categories) {
         let page = null;
         for (const season of [a.season, ...SEASONS.recent].filter((x, i, arr) => arr.indexOf(x) === i)) {
-          try {
-            const p = parseCategoryPage(await get(`https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${c.TeamId}?seasonId=${season}`, 1));
-            if (p.matches.length) { page = p; break; }
-          } catch { /* the page does not exist for this season (HTTP 500): try the next one */ }
+          const p = await readDrawPage(c.TeamId, season, a.title);
+          if (p?.matches.length) { page = p; break; }
         }
         if (!page) continue;
         if (page.competition && !sameCompetition(page.competition, a.title) && !(doc && sameCompetition(page.competition, doc.name))) continue;
@@ -233,6 +246,7 @@ async function mergeAppCompetitions(docs) {
     } catch (e) { console.warn('  app competition failed', a.title, String(e.message).slice(0, 80)); }
   }
   console.log(`Loglig app: ${added} added, ${enriched} enriched with draws\n`);
+  if (drawFailures.length) console.warn(`!! ${drawFailures.length} Loglig draw page(s) could not be read (see "DRAW PAGE FAILED" above): those competitions keep what the site already has; run again once Loglig answers.`);
 }
 
 if (listArg === 'all' || args.includes('--app')) await mergeAppCompetitions(docs);
