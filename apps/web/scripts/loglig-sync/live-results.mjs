@@ -1,11 +1,12 @@
-// Fresh draws, schedules and results for the competitions that are on right now. Light enough to run every 10-20 minutes:
-// it reads only the competitions the site still lists as not finished (a handful), finds their categories in the Loglig app's own list
-// and reads just those categories' public draw pages. Only matches and results are updated; the tournament's fee, venue, links and
-// registration deadline are left alone (resultsOnly).
+// Fresh draws, schedules and results for the competitions that are on right now. Light enough to run every 10 minutes:
+// it reads only the competitions the site still lists as not finished (a handful) and takes, from the Loglig app's open tournament API (api-draws.mjs):
+//   1. every finished singles match with its status and winner (the site fills in the matches it already has),
+//   2. the draws themselves (singles and doubles: who plays next, new rounds, the schedule), sent only when they changed since the last run.
+// The draw pages (loglig.com:2053, rate limited) are read only for categories the API has no draw for, about once an hour, and not at all while Loglig is asking us to wait.
+// Only matches and results are updated; the tournament's fee, venue, links and registration deadline are left alone (resultsOnly).
 //
 //   node scripts/loglig-sync/live-results.mjs --url <site>            # dry run: reads Loglig, sends nothing
 //   node scripts/loglig-sync/live-results.mjs --push --url <site>   # add --force to read the draw pages although they were read within the hour
-// Results come every run from the Loglig app's public tournament API; the draw pages (blocked by Loglig when asked too often) are read about once an hour.
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +35,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function getJson(url, fallback) {
   await sleep(300);
   try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); } catch (e) { if (fallback !== undefined) return fallback; throw e; }
-}
-async function getText(url) {
-  await sleep(300);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(String(r.status));
-  return r.text();
 }
 // Loglig (behind Cloudflare) answers HTTP 429 with Retry-After when it is asked too much. That is not "no draw yet": the run stops, the wait is saved,
 // and the 10-minute runs that follow stay away until it is over (asking during a block only prolongs it).

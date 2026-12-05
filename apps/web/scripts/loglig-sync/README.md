@@ -33,7 +33,7 @@ PC is off for a whole day nothing runs: the first 10-minute run after that catch
 | `rosters.mjs` | Who is registered in each category of the competitions that have not finished |
 | `dedupe.mjs` | Repairs: a competition stored twice under the two sites' titles (keeps the copy refreshed last), import-created players left without history, birth years from Loglig's empty 1753 date. Safe to run any time |
 | `photos.mjs`, `roster-photos.mjs` | Player photos and Loglig user ids, in small batches |
-| `leagues.mjs` | Every team league: standings, fixtures, individual matches of each tie |
+| `leagues.mjs` | Every team league: standings (draw page), fixtures and individual matches of each tie (app API). After a Loglig 429 the leagues not read are skipped, not pushed empty |
 | `app-data.mjs` | Federation info, events, forms, sponsors, age groups, clubs with contacts and rosters |
 | `regulations.mjs` | Links to every regulation / procedure / form document on ita.co.il |
 | `remove-tournament.mjs` | Removes a tournament by exact name (refuses when it has payments) |

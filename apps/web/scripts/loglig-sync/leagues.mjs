@@ -25,9 +25,13 @@ function loadEnv(file) {
 }
 const env = { ...loadEnv(path.resolve(here, '../../.env.production.local')), ...process.env };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Loglig's pages (loglig.com:2053) answer HTTP 429 when asked too much; more reads only prolong that. After one, no more pages are read in this run and the
+// leagues not read are skipped (not pushed half-empty): the site keeps what it has until the next run.
+let blocked = false;
 async function getText(url) {
   await sleep(500);
   const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (ITA data mirror, read-only)' } });
+  if (r.status === 429) { blocked = true; throw new Error(`429 rate limited ${url}`); }
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.text();
 }
@@ -68,12 +72,13 @@ mkdirSync(OUT, { recursive: true });
 const list = await getJson('Union/LeaguesList/38');
 const docs = [];
 for (const l of list) {
+  if (blocked) { console.log(`- skipped (Loglig rate limit): ${l.Title}`); continue; }
   try {
     let details = { groups: [] }, season = SEASONS[0];
     for (const s of SEASONS) {
       const last = s === SEASONS[SEASONS.length - 1];
       let d;
-      try { d = parseLeagueDetails(await getText(`https://loglig.com:2053/LeagueTable/TennisLeagueDetails?id=${l.Id}&seasonId=${s}`)); } catch (e) { if (last) throw e; continue; }
+      try { d = parseLeagueDetails(await getText(`https://loglig.com:2053/LeagueTable/TennisLeagueDetails?id=${l.Id}&seasonId=${s}`)); } catch (e) { if (last || blocked) throw e; continue; }
       if (d.groups.length || last) { details = d; season = s; break; }
     }
     const teams = await getJson(`NewUnion/GetTennisLeagueTeams/${l.Id}`, []);
@@ -92,6 +97,7 @@ for (const l of list) {
     docs.push({ kind: 'league', id: String(l.Id), name: l.Title, gender: genderOf(l.Title), data: { groups, rounds } });
   } catch (e) { console.warn(`  failed ${l.Id} ${l.Title}: ${String(e.message).slice(0, 80)}`); }
 }
+if (blocked) console.warn('!! Loglig rate limit (429): the leagues not read are left as they are on the site; run again later.');
 writeFileSync(path.join(OUT, 'leagues.json'), JSON.stringify(docs), 'utf8');
 if (!args.includes('--push')) { console.log('Dry run (nothing sent). Add --push --url <site> to import.'); process.exit(0); }
 

@@ -5,7 +5,7 @@
 //   - a new Loglig season (the seasons come from Loglig, seasons.mjs)
 // Started by the 10-minute live sync, before its gate (a new competition may be the only one on).
 // Cost: the app's lists (a few small requests to Loglig) and the site's public competition list (memoized, the home page's query).
-// A title not on the site is probed with one draw page (Masters are left out: their draws are on tournamentsoftware.com):
+// A title not on the site is probed with one request to the public tournament API (the days it has matches; the draw page only if the API does not know it; Masters are left out: their draws are on tournamentsoftware.com):
 //   - all its matches are over: history, remembered for good (app-new-state.json) and never read again
 //   - no draw yet: probed again next hour
 //   - matches from yesterday on: imported with competitions.mjs, and added to the saved list the gate reads
@@ -40,7 +40,10 @@ export function newTitles(groups, knownNames, state, newest, now = Date.now()) {
     const t = (g?.CompetitionTitle ?? '').trim();
     if (!t || /^(טסט|בדיקה|test)(?=\s|$)/i.test(t)) continue;
     const e = byTitle.get(t) ?? { title: t, season: g.season, teamIds: [] };
-    for (const c of g.categoriLIstItem ?? []) if (c?.TeamId && !e.teamIds.includes(c.TeamId)) e.teamIds.push(c.TeamId);
+    for (const c of g.categoriLIstItem ?? []) {
+      if (c?.TeamId && !e.teamIds.includes(c.TeamId)) e.teamIds.push(c.TeamId);
+      if (c?.Id && !e.leagueId) e.leagueId = c.Id; // the competition's id in the public tournament API
+    }
     byTitle.set(t, e);
   }
   const due = ({ title: t, season }) => typeof state[t] !== 'number' || season === newest || now - state[t] >= 24 * 3600e3;
@@ -58,13 +61,25 @@ export function drawState(dates, today) {
 const readJson = (file, fallback) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The match dates of the first draw page of these categories that has any (a few requests at most). */
-async function probeDates(teamIds, seasons) {
+let pagesBlocked = false; // Loglig answered 429 to a draw page: no more pages this run
+
+/** The days a competition has matches, from the public tournament API (one small request, not rate limited); the draw pages only when the API does not know it. */
+async function probeDates(candidate, seasons) {
+  if (candidate.leagueId) {
+    await sleep(300);
+    try {
+      const r = await fetch(`https://loglig.com:8443/api/public/tournament/${candidate.leagueId}/meta`, { headers: UA });
+      if (r.ok) return ((await r.json()).playDays ?? []).map((d) => String(d).slice(0, 10));
+    } catch { /* fall back to the draw pages */ }
+  }
+  const teamIds = candidate.teamIds;
   for (const id of teamIds.slice(0, 3)) {
+    if (pagesBlocked) break;
     for (const season of seasons) {
       await sleep(700);
       try {
         const r = await fetch(`https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${id}?seasonId=${season}`, { headers: UA });
+        if (r.status === 429) { pagesBlocked = true; console.warn('  !! Loglig rate limit (429): no more draw pages this run'); break; }
         if (!r.ok) continue; // not this season's page (HTTP 500)
         const dates = parseCategoryPage(await r.text()).matches.map((m) => String(m.start ?? '').slice(0, 10));
         if (dates.length) return dates;
@@ -109,7 +124,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const candidates = newTitles(groups, onSite, state, recent[0], now.getTime());
   const current = [];
   for (const c of candidates) {
-    const s = drawState(await probeDates(c.teamIds, [c.season, ...recent].filter((x, i, a) => a.indexOf(x) === i)), today);
+    const s = drawState(await probeDates(c, [c.season, ...recent].filter((x, i, a) => a.indexOf(x) === i)), today);
     if (s === 'current') current.push(c.title); else if (s === 'past') state[c.title] = 'past';
     if (s !== 'none' || !(c.title in state)) console.log(`  ${s}: ${c.title}`);
     if (s === 'none') state[c.title] = now.getTime();
