@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketOf, categoryFromApi } from '../scripts/loglig-sync/api-draws.mjs';
+import { bracketOf, categoryFromApi, resultKind } from '../scripts/loglig-sync/api-draws.mjs';
 
 const side = (id: number, name: string) => ({ players: [{ id, name, club: null, country: null, seed: null }], seed: null, isBye: false, placeholder: null, from: null });
 const tbd = { players: [], seed: null, isBye: false, placeholder: 'Winner', from: null };
@@ -58,5 +58,22 @@ describe('doubles from the API', () => {
     expect(doc.matches[0].b.name).toBe('הדר / ויקי');
     expect(doc.format).toBeUndefined();
     expect((doc as { bracket?: { t?: boolean } }).bracket?.t).toBe(true);
+  });
+});
+
+describe('resultKind (how the API says a match ended)', () => {
+  it('knows the usual statuses', () => {
+    expect(resultKind({ statusCode: 'final' })).toBe('final');
+    expect(resultKind({ statusCode: 'retired' })).toBe('retired');
+    expect(resultKind({ statusCode: 'walkover' })).toBe('walkover');
+    expect(resultKind({ statusCode: 'scheduled' })).toBeNull();
+  });
+  it('takes a disqualification or a scratched match with a named winner as a retirement (score) or a walkover (no score)', () => {
+    expect(resultKind({ statusCode: 'disqualified', winner: 'B', score: { sets: [[5, 7]] } })).toBe('retired');
+    expect(resultKind({ statusCode: 'not_played', winner: 'A', score: null })).toBe('walkover');
+  });
+  it('records nothing for a scratched match with no winner', () => {
+    expect(resultKind({ statusCode: 'not_played', winner: null, score: null })).toBeNull();
+    expect(resultKind({ statusCode: 'disqualified', winner: null, score: null })).toBeNull();
   });
 });

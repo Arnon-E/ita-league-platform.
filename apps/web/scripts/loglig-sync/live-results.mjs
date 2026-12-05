@@ -7,12 +7,12 @@
 //
 //   node scripts/loglig-sync/live-results.mjs --url <site>            # dry run: reads Loglig, sends nothing
 //   node scripts/loglig-sync/live-results.mjs --push --url <site>   # add --force to read the draw pages although they were read within the hour
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage, sameCompetition } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
-import { competitionFromApi } from './api-draws.mjs';
+import { competitionFromApi, resultKind } from './api-draws.mjs';
 import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -109,11 +109,18 @@ for (const c of apiLists) {
   const catName = new Map((meta?.categories ?? []).map((k) => [k.id, k.name]));
   for (const r of results) {
     if (r.sideA?.players?.length !== 1 || r.sideB?.players?.length !== 1 || !catName.has(r.catId)) continue; // doubles stay with the draw pages
-    if (!['final', 'walkover', 'retired'].includes(r.statusCode)) continue;
+    const kind = resultKind(r); // final / retired / walkover (a disqualification or a scratched match with a winner counts as one of the last two)
+    if (!kind) continue;
     games.push({
       competition: c.CompetitionTitle, category: catName.get(r.catId), a: r.sideA.players[0].name, b: r.sideB.players[0].name,
-      sets: (r.score?.sets ?? []).map(([x, y]) => ({ a: x, b: y })), status: r.statusCode, ...(r.winner === 'A' ? { winner: 'a' } : r.winner === 'B' ? { winner: 'b' } : {}),
+      sets: (r.score?.sets ?? []).map(([x, y]) => ({ a: x, b: y })), status: kind, ...(r.winner === 'A' ? { winner: 'a' } : r.winner === 'B' ? { winner: 'b' } : {}),
     });
+  }
+  // Does the API show a match while it is being played? Not seen yet: any live match, or a status the sync does not know, is written to .loglig-dump/live-probe.log for a look.
+  const home = await getJson(`${API}/public/tournament/${leagueId}/home`, null);
+  const odd = [...(home?.live ?? []), ...(home?.today ?? []), ...results].filter((m) => !['final', 'walkover', 'retired', 'disqualified', 'not_played', 'scheduled'].includes(m.statusCode));
+  if ((home?.live?.length || odd.length) && existsSync(path.resolve(here, '../../.loglig-dump'))) {
+    appendFileSync(path.resolve(here, '../../.loglig-dump/live-probe.log'), `${new Date().toISOString()} ${c.CompetitionTitle}: live ${home?.live?.length ?? 0}, unknown status ${odd.length}\n${JSON.stringify([...(home?.live ?? []).slice(0, 3), ...odd.slice(0, 3)])}\n`);
   }
 }
 console.log(`app results: ${games.length} finished singles matches in the competitions that are on`);

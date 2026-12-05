@@ -37,13 +37,26 @@ function setsOf(score) {
  * One match document from an API match / draw node.
  * `when`: { day, time, court } from the played list or the order of play (a draw node has none), may be undefined.
  */
+/**
+ * How a finished match ended: 'final' (played out), 'retired' (stopped, the score so far stands), 'walkover' (no play), or null while it has not been decided.
+ * Besides the usual final / retired / walkover the API has 'disqualified' and 'not_played' (a match scratched): with a winner named, one that has a score
+ * stands as a retirement and one without as a walkover; without a winner there is nothing to record.
+ */
+export function resultKind(n) {
+  const code = n.statusCode;
+  if (code === 'final' || code === 'retired' || code === 'walkover') return code;
+  if ((code === 'disqualified' || code === 'not_played') && (n.winner === 'A' || n.winner === 'B')) return n.score?.sets?.length ? 'retired' : 'walkover';
+  return null;
+}
+
 function matchDoc(n, when, extra) {
-  const done = ['final', 'walkover', 'retired'].includes(n.statusCode);
+  const kind = resultKind(n);
+  const done = !!kind;
   const start = when?.day ? israelToUtc(`${when.day}T${when.time || '00:00'}`) : '1970-01-01T00:00:00.000Z';
   return {
     ...extra, start, kind: '', venue: when?.court ?? '', done, ...(when?.day ? {} : { unscheduled: true }),
     a: { name: names(n.sideA), club: '' }, b: { name: names(n.sideB), club: '' },
-    sets: n.statusCode === 'walkover' ? [] : setsOf(n.score), retired: n.statusCode === 'retired' || !!n.score?.retired, walkover: n.statusCode === 'walkover',
+    sets: kind === 'walkover' ? [] : setsOf(n.score), retired: kind === 'retired' || !!n.score?.retired, walkover: kind === 'walkover',
     ...(n.winner === 'A' ? { winner: 'a' } : n.winner === 'B' ? { winner: 'b' } : {}),
   };
 }
