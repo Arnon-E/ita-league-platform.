@@ -695,7 +695,7 @@ export function validateLiveGames(x: unknown): LiveGameIn[] {
   return (b.games as Record<string, unknown>[]).map((g) => ({
     competition: clean(g.competition), category: clean(g.category), a: clean(g.a), b: clean(g.b),
     sets: (Array.isArray(g.sets) ? g.sets : []).slice(0, 5).map((s: { a?: unknown; b?: unknown }) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0 })),
-    ...(g.status === 'walkover' || g.status === 'retired' ? { status: g.status } : {}), ...(g.winner === 'a' || g.winner === 'b' ? { winner: g.winner } : {}),
+    ...(g.status === 'walkover' || g.status === 'retired' ? { status: g.status as 'walkover' | 'retired' } : {}), ...(g.winner === 'a' || g.winner === 'b' ? { winner: g.winner as 'a' | 'b' } : {}),
   })).filter((g) => g.competition && g.category && g.a && g.b);
 }
 
