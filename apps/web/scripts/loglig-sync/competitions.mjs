@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { ageOf, buildCategory, buildDoubles, genderOf, israelToUtc, koRound, parseCategoryPage, parseCompetitionPage, sameCompetition } from './parse.mjs';
 
 import { loglogSeasons } from './seasons.mjs';
+import { competitionFromApi } from './api-draws.mjs';
 import { ORG_URL, buildTsCompetition, parseOrgList, readTournament, sameMasters, session as tsSession } from './tournamentsoftware.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +66,37 @@ async function get(url, tries = 3) {
   }
 }
 
+// Draws from the Loglig app's public tournament API (api-draws.mjs): open, structured, and it names the winner of a walkover or a retirement. The draw pages
+// (loglig.com:2053) are only read for what the API does not have: doubles, and categories whose draw it does not show yet. Each category of the ita.co.il and
+// app lists carries a TeamId, which is the API's category id; the app lists tell which competition (league) a TeamId belongs to.
+const teamLeague = new Map(); // TeamId -> leagueId
+let teamIndexReady = null;
+function ensureTeamIndex() {
+  teamIndexReady ??= (async () => {
+    let ids = (await loglogSeasons()).recent;
+    if (opt('--seasons', 'current') === 'all') { try { ids = JSON.parse(await get('https://loglig.com:8443/api/Leauges/AthleticsSeasons/38')).map((x) => x.Id); } catch { /* keep recent */ } }
+    for (const season of ids) for (const ep of ['CompetitionsYouth', 'CompetitionsAdult', 'CompetitionsSenior', 'CompetitionsDaily']) {
+      let groups = [];
+      try { groups = JSON.parse(await get(`https://loglig.com:8443/api/Union/${ep}/38?seasonId=${season}`)); } catch { continue; }
+      for (const g of groups) for (const c of g.categoriLIstItem ?? []) if (c.TeamId && c.Id) teamLeague.set(Number(c.TeamId), Number(c.Id));
+    }
+  })();
+  return teamIndexReady;
+}
+const apiComps = new Map(); // leagueId -> Promise of the competition's singles categories
+/** The category the API has for a draw-page id (TeamId), or null: not on the API, a doubles draw, or no draw there yet. `label` is the ita.co.il section ("מוקדמות", "בית הגמר"). */
+async function apiCategory(teamId, label = '') {
+  if (args.includes('--html-only')) return null;
+  await ensureTeamIndex();
+  const leagueId = teamLeague.get(Number(teamId));
+  if (!leagueId) return null;
+  if (!apiComps.has(leagueId)) apiComps.set(leagueId, competitionFromApi(leagueId).catch((e) => { console.warn('  public API failed for league', leagueId, String(e.message).slice(0, 80)); return null; }));
+  const comp = await apiComps.get(leagueId);
+  const cat = comp?.categories.find((k) => k.source === String(teamId));
+  if (!cat) return null;
+  return { competition: comp.name, cat: label && !cat.name.includes(label) ? { ...cat, name: `${cat.name} · ${label}` } : cat };
+}
+
 // 1) which competitions exist (per listing, so each keeps its level)
 async function listCompetitions(name) {
   const listUrl = LISTS[name]?.url ?? name;
@@ -95,8 +127,14 @@ async function readCompetition({ url, list }) {
   const cats = [], doubles = [];
   {
     for (const ref of c.categories) {
-      const page = parseCategoryPage(await get(`https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${ref.id}?seasonId=${ref.seasonId}`));
-      if (!page.matches.length) continue;
+      const label0 = ref.section === 'qualifying' ? 'מוקדמות' : ref.section === 'finals' ? 'בית הגמר' : '';
+      const fromApi = await apiCategory(ref.id, label0);
+      if (fromApi) {
+        if (sameCompetition(fromApi.competition, c.name)) cats.push(fromApi.cat); // some pages embed another competition's draws
+        continue;
+      }
+      const page = await readDrawPage(ref.id, ref.seasonId, c.name); // retried, and a failed read is reported
+      if (!page?.matches.length) continue;
       // some competition pages still embed another competition's draws: keep only pages that belong to this one
       if (page.competition && !sameCompetition(page.competition, c.name)) continue;
       const label = ref.section === 'qualifying' ? 'מוקדמות' : ref.section === 'finals' ? 'בית הגמר' : '';
@@ -171,12 +209,18 @@ function trimOutliers(dates) {
 // Draw pages the app lists: a page that does not exist for a season answers HTTP 500/404 (try the next season); anything else (the site down, a timeout,
 // 429/502/503/504) is a failed read and is tried again a few times, then reported loudly: a run that silently saw "no draws" used to push empty competitions.
 const drawFailures = [];
+let drawBlocked = false;
 async function readDrawPage(teamId, season, title) {
+  if (drawBlocked) { drawFailures.push({ title, teamId, season, msg: 'blocked (429)' }); return null; } // later competitions of the run are partial too
   const url = `https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${teamId}?seasonId=${season}`;
   for (let attempt = 1; ; attempt++) {
     try { return parseCategoryPage(await get(url, 1)); } catch (e) {
       const msg = String(e.message);
       if (/^(404|500) /.test(msg)) return null; // no such page for this season
+      if (/^429 /.test(msg)) { // Loglig asks to stop: more reads only prolong the block
+        if (!drawBlocked) { drawBlocked = true; drawFailures.push({ title, teamId, season, msg }); console.warn(`  !! DRAW PAGE FAILED: Loglig rate limit (429), no more draw pages are read in this run: ${title}`); }
+        return null;
+      }
       if (attempt >= 4) { drawFailures.push({ title, teamId, season, msg: msg.slice(0, 80) }); console.warn(`  !! DRAW PAGE FAILED after ${attempt} tries: ${title} (category ${teamId}, season ${season}): ${msg.slice(0, 80)}`); return null; }
       await sleep(2000 * attempt * attempt);
     }
@@ -199,6 +243,8 @@ async function mergeAppCompetitions(docs) {
       if (doc && daysAgo(doc.end) > recentDays) continue;
       const cats = [], dbls = [];
       for (const c of a.categories) {
+        const fromApi = await apiCategory(c.TeamId);
+        if (fromApi) { if (!cats.some((x) => x.name === fromApi.cat.name)) cats.push(fromApi.cat); continue; }
         let page = null;
         for (const season of [a.season, ...SEASONS.recent].filter((x, i, arr) => arr.indexOf(x) === i)) {
           const p = await readDrawPage(c.TeamId, season, a.title);
@@ -315,6 +361,8 @@ const base = (opt('--url', env.PUBLIC_URL ?? '')).replace(/\/$/, '');
 if (!base || !env.CRON_SECRET) { console.error('--push needs a site URL and CRON_SECRET (env or apps/web/.env.production.local).'); process.exit(1); }
 let failed = 0;
 for (const d of docs) {
+  // a draw page that could not be read leaves its category out of the document: the import keeps the site's categories that are not in it
+  if (drawFailures.some((f) => sameCompetition(f.title, d.name))) d.partial = true;
   const res = await fetch(`${base}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify(d) });
   console.log(`push ${d.name}: ${res.status} ${(await res.text()).slice(0, 160)}`);
   if (!res.ok) failed++;

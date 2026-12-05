@@ -39,6 +39,8 @@ export interface CompetitionIn {
   section?: 'YOUTH' | 'ADULTS' | 'MASTERS' | 'OTHER'; sourceUrl?: string; registerUrl?: string; registrationCloses?: string | null; venues: { club: string; address: string }[]; categories: CategoryIn[];
   /** Live refresh: only matches and results are updated, for a tournament that already exists; its fee, venue, links and deadline stay as they are. */
   resultsOnly?: boolean;
+  /** Some of the competition's categories could not be read this time (a draw page failed): the ones not in this import are kept, not deleted as stale. */
+  partial?: boolean;
   /** Who to call at each venue ("פרטי יצירת קשר" on the federation's page): the tournament director. */
   contacts?: ContactIn[];
   /** Who is accepted so far, per event (Tennis Europe's acceptance list): shown on the tournament page. */
@@ -136,6 +138,7 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
     ...(acceptance.length ? { acceptance } : {}),
     ...(doubles.length ? { doubles } : {}),
     ...(b.resultsOnly ? { resultsOnly: true } : {}),
+    ...(b.partial ? { partial: true } : {}),
   };
 }
 
@@ -219,11 +222,11 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       // once the draws are published the competition is a mirror of Loglig: categories of an older import that are not in this one
       // (the same draw once labelled "· בית הגמר", say) would only show every match twice
       // (a live refresh that brings only some categories leaves the others as they are)
-      if (!input.resultsOnly && input.categories.some((c) => c.matches.length)) {
+      if (!input.resultsOnly && !input.partial && input.categories.some((c) => c.matches.length)) {
         await tx.delete(schema.categories).where(and(eq(schema.categories.tournamentId, tid), notInArray(schema.categories.name, input.categories.map((c) => c.name))));
       }
       // placeholder categories from an earlier run (before the draw existed) that nobody entered and that have no matches
-      if (!input.resultsOnly) await tx.execute(sql`
+      if (!input.resultsOnly && !input.partial) await tx.execute(sql`
         delete from categories c where c.tournament_id = ${tid}
           and not exists (select 1 from entries e where e.category_id = c.id and coalesce(e.source, '') <> 'loglig') and not exists (select 1 from matches m where m.category_id = c.id)
           and c.name not in (select jsonb_array_elements_text(${JSON.stringify(input.categories.map((c) => c.name))}::jsonb))`);

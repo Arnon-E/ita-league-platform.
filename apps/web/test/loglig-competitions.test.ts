@@ -484,3 +484,16 @@ describe('live refresh of some categories (resultsOnly)', () => {
     expect(rows[0]!.scheduled_start).toBeNull();
   });
 });
+
+describe('partial import (a draw page could not be read)', () => {
+  it('keeps the categories that are not in the import instead of deleting them as stale', async () => {
+    await resetDb();
+    const full = { ...doc, name: 'ארצית בדיקה 2026', start: '2026-12-01', end: '2026-12-12' };
+    await importCompetition(db, validateCompetitionImport(full), new Date('2026-12-05'));
+    await importCompetition(db, validateCompetitionImport({ ...full, partial: true, categories: [doc.categories[1]!] }), new Date('2026-12-05'));
+    expect((await db.select().from(schema.categories)).map((c) => c.name).sort()).toEqual(['בנות 14', 'בנים 12']);
+    // a complete import still drops a category that is no longer on the source
+    await importCompetition(db, validateCompetitionImport({ ...full, categories: [doc.categories[1]!] }), new Date('2026-12-05'));
+    expect((await db.select().from(schema.categories)).map((c) => c.name)).toEqual(['בנות 14']);
+  });
+});
