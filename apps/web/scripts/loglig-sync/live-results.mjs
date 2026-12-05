@@ -5,7 +5,7 @@
 //
 //   node scripts/loglig-sync/live-results.mjs --url <site>            # dry run: reads Loglig, sends nothing
 //   node scripts/loglig-sync/live-results.mjs --push --url <site>   # add --force to read the draw pages although they were read within the hour
-// Scores come every run from the Loglig app's day list; the draw pages (blocked by Loglig when asked too often) are read about once an hour.
+// Results come every run from the Loglig app's public tournament API; the draw pages (blocked by Loglig when asked too often) are read about once an hour.
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,21 +77,29 @@ const findLive = (title) => {
   return byName.get(n) ?? live.find((t) => { const m = norm(t.name); const [short, long] = m.length <= n.length ? [m, n] : [n, m]; return short.length >= 8 && nums(m) === nums(n) && ` ${long} `.includes(` ${short} `); });
 };
 
-// 1. Results from the Loglig app's day list (loglig.com:8443, not the rate-limited draw pages): every game of a day in one request, today's and yesterday's
-//    (a match that ended after midnight). Singles that finished; the site fills in the score and the winner of the match it already has.
-const israelDay = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(Date.now() + offset * 864e5));
+// 1. Results from the Loglig app's public tournament API (loglig.com:8443, not the rate-limited draw pages): every finished match of a competition in one request,
+//    with an explicit status (final / walkover / retired) and winner. The site fills in the score and winner of the singles match it already has.
+const apiLists = [];
+for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'CompetitionsSenior', 'CompetitionsAdult', 'CompetitionsDaily']) apiLists.push(...(await getJson(`${API}/Union/${ep}/${UNION}?seasonId=${season}`, [])));
 const games = [];
-for (const day of [israelDay(-1), israelDay(0)]) {
-  const j = await getJson(`${API}/NewUnion/GetTennisUnionGames/${UNION}/${day}`, { UnionCompetitionGames: [] });
-  for (const g of j.UnionCompetitionGames ?? []) {
-    if (g.FirstPairPlayerName || g.SecondPairPlayerName || !g.SetsScores?.length) continue; // doubles stay with the draw pages
-    games.push({ competition: g.CompetitionName, category: g.CategoryName, a: g.FirstPlayerName, b: g.SecondPlayerName, sets: [...g.SetsScores].sort((x, y) => x.SetNumber - y.SetNumber).map((s) => ({ a: s.FirstPlayerScore, b: s.SecondPlayerScore })) });
+for (const c of apiLists) {
+  const leagueId = c.categoriLIstItem?.[0]?.Id;
+  if (!leagueId || !findLive(c.CompetitionTitle)) continue;
+  const meta = await getJson(`${API}/public/tournament/${leagueId}/meta`, null);
+  const results = await getJson(`${API}/public/tournament/${leagueId}/results`, []);
+  const catName = new Map((meta?.categories ?? []).map((k) => [k.id, k.name]));
+  for (const r of results) {
+    if (r.sideA?.players?.length !== 1 || r.sideB?.players?.length !== 1 || !catName.has(r.catId)) continue; // doubles stay with the draw pages
+    if (!['final', 'walkover', 'retired'].includes(r.statusCode)) continue;
+    games.push({
+      competition: c.CompetitionTitle, category: catName.get(r.catId), a: r.sideA.players[0].name, b: r.sideB.players[0].name,
+      sets: (r.score?.sets ?? []).map(([x, y]) => ({ a: x, b: y })), status: r.statusCode, ...(r.winner === 'A' ? { winner: 'a' } : r.winner === 'B' ? { winner: 'b' } : {}),
+    });
   }
 }
-const known = games.filter((g) => findLive(g.competition));
-console.log(`app day lists: ${games.length} games with a score, ${known.length} in competitions that are on`);
-if (push && known.length) {
-  const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify({ kind: 'live-games', games: known }) });
+console.log(`app results: ${games.length} finished singles matches in the competitions that are on`);
+for (let i = 0; i < games.length && push; i += 1500) {
+  const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify({ kind: 'live-games', games: games.slice(i, i + 1500) }) });
   console.log('live games', res.status, (await res.text()).slice(0, 200));
 }
 

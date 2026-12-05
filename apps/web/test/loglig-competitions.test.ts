@@ -448,3 +448,24 @@ describe('live games from the Loglig app day list', () => {
     expect(done.winner).toBe('בני לוי'); // sets 3-6 6-3 10-6 are the first-listed player's: Levi, listed first by the app
   });
 });
+
+describe('live games with the app\'s own status and winner', () => {
+  it('records a retirement and a walkover with the winner the app names, also over a match the draw page left VOID', async () => {
+    await resetDb();
+    const live = { ...doc, name: 'ארצית בדיקה 2026', start: '2026-12-01', end: '2026-12-12', categories: [{ ...doc.categories[0]!, matches: [
+      m({ done: false, start: '2026-12-05T09:00:00.000Z', a: p('אבי כהן'), b: p('בני לוי') }),
+      m({ done: false, start: '2026-12-05T10:00:00.000Z', a: p('גדי מור'), b: p('דני שחר') }),
+      m({ done: true, start: '2026-12-05T11:00:00.000Z', a: p('הלל נחום'), b: p('יוסי כץ'), sets: [{ a: 4, b: 4 }], retired: true }), // winner unknown on the page: VOID
+    ] }] };
+    await importCompetition(db, validateCompetitionImport(live), new Date('2026-12-05'));
+    const base = { competition: 'ארצית בדיקה 2026', category: 'בנים 12' };
+    const r = await importLiveGames(db, [
+      { ...base, a: 'בני לוי', b: 'אבי כהן', sets: [{ a: 4, b: 4 }], status: 'retired' as const, winner: 'b' }, // Cohen (listed second by the app) won
+      { ...base, a: 'גדי מור', b: 'דני שחר', sets: [], status: 'walkover' as const, winner: 'a' },
+      { ...base, a: 'יוסי כץ', b: 'הלל נחום', sets: [{ a: 4, b: 4 }], status: 'retired' as const, winner: 'a' },
+    ]);
+    expect(r).toMatchObject({ updated: 3, unmatched: 0 });
+    const rows = await db.execute(sql`select m.status, w.first_name || ' ' || w.last_name as winner from matches m left join entries e on e.id = m.winner_entry_id left join players w on w.id = e.player_id order by m.court_label, m.id`) as unknown as { status: string; winner: string }[];
+    expect(rows.map((x) => `${x.status}:${x.winner}`).sort()).toEqual(['RETIRED:אבי כהן', 'RETIRED:יוסי כץ', 'WALKOVER:גדי מור']);
+  });
+});

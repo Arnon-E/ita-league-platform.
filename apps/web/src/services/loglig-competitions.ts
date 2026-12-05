@@ -679,7 +679,8 @@ export async function removeLatinPlayers(db: Db) {
 }
 
 // ---- live results from the Loglig app's day list (GetTennisUnionGames): scores only, no draw pages ----
-export interface LiveGameIn { competition: string; category: string; a: string; b: string; sets: { a: number; b: number }[] }
+/** `status` and `winner` come from the app's public tournament API, which says outright who won a walkover or a retirement (the draw pages cannot). Without them the score alone decides. */
+export interface LiveGameIn { competition: string; category: string; a: string; b: string; sets: { a: number; b: number }[]; status?: 'final' | 'walkover' | 'retired'; winner?: 'a' | 'b' }
 const nameKey = (s: string) => s.replace(/\s+/g, ' ').trim().split(' ').sort().join(' ');
 
 /** The app's set list for one game as the site stores it; the decider played to 10 or more is the match tiebreak. Null while the score is not a finished match. */
@@ -694,13 +695,15 @@ export function validateLiveGames(x: unknown): LiveGameIn[] {
   return (b.games as Record<string, unknown>[]).map((g) => ({
     competition: clean(g.competition), category: clean(g.category), a: clean(g.a), b: clean(g.b),
     sets: (Array.isArray(g.sets) ? g.sets : []).slice(0, 5).map((s: { a?: unknown; b?: unknown }) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0 })),
+    ...(g.status === 'walkover' || g.status === 'retired' ? { status: g.status } : {}), ...(g.winner === 'a' || g.winner === 'b' ? { winner: g.winner } : {}),
   })).filter((g) => g.competition && g.category && g.a && g.b);
 }
 
 /** Finishes the matches the app reports as played: for a tournament that is not finished, a SCHEDULED singles match of the same two players in the same category gets its score and winner. The draw itself (who plays whom next) still comes from the draw-page import. */
 export async function importLiveGames(db: Db, games: LiveGameIn[]) {
   const stats = { games: games.length, updated: 0, unmatched: 0 };
-  const done = games.map((g) => ({ g, sets: liveGameSets(g.sets) })).filter((x): x is { g: LiveGameIn; sets: SetIn[] } => !!x.sets);
+  // a walkover or a retirement says who won; a normal result needs a score that is a finished match
+  const done = games.map((g) => ({ g, sets: g.status && g.winner ? (g.status === 'walkover' ? [] : g.sets.slice(0, 5).map((s, i) => ({ a: s.a, b: s.b, ...(i === 2 && (s.a >= 10 || s.b >= 10) ? { superTb: true } : {}) }))) : liveGameSets(g.sets) })).filter((x): x is { g: LiveGameIn; sets: SetIn[] } => !!x.sets);
   if (!done.length) return stats;
   const open = await db.select({ id: schema.tournaments.id, name: schema.tournaments.name }).from(schema.tournaments).where(notInArray(schema.tournaments.status, ['FINISHED', 'CANCELLED']));
   for (const comp of [...new Set(done.map((x) => x.g.competition))]) {
@@ -713,7 +716,7 @@ export async function importLiveGames(db: Db, games: LiveGameIn[]) {
       from matches m join categories c on c.id = m.category_id
         join entries ea on ea.id = m.a_entry_id join players pa on pa.id = ea.player_id
         join entries eb on eb.id = m.b_entry_id join players pb on pb.id = eb.player_id
-      where c.tournament_id = ${t.id} and m.status = 'SCHEDULED' and c.name in (select jsonb_array_elements_text(${JSON.stringify([...new Set(mine.map((x) => x.g.category))])}::jsonb))`)) as unknown as
+      where c.tournament_id = ${t.id} and m.status in ('SCHEDULED', 'VOID') and c.name in (select jsonb_array_elements_text(${JSON.stringify([...new Set(mine.map((x) => x.g.category))])}::jsonb))`)) as unknown as
       { id: string; category: string; a_entry: string; b_entry: string; a_name: string; b_name: string }[];
     for (const { g, sets } of mine) {
       const ka = nameKey(g.a), kb = nameKey(g.b);
@@ -722,8 +725,12 @@ export async function importLiveGames(db: Db, games: LiveGameIn[]) {
       const swapped = nameKey(m.a_name) !== ka;
       const ours = swapped ? sets.map((s) => ({ ...s, a: s.b, b: s.a })) : sets;
       const w = wonSets(ours);
-      const winner = w.a > w.b ? m.a_entry : m.b_entry;
-      await db.execute(sql`update matches set status = 'COMPLETED', sets = ${JSON.stringify(ours)}::jsonb, winner_entry_id = ${winner} where id = ${m.id} and status = 'SCHEDULED'`);
+      // the app's winner is by its first/second player: flip it when our match lists them the other way round
+      const says = g.winner ? (g.winner === 'a') !== swapped : null;
+      const winner = says === null ? (w.a > w.b ? m.a_entry : m.b_entry) : says ? m.a_entry : m.b_entry;
+      const absent = g.status ? (winner === m.a_entry ? m.b_entry : m.a_entry) : null;
+      const status = g.status === 'walkover' ? 'WALKOVER' : g.status === 'retired' ? 'RETIRED' : 'COMPLETED';
+      await db.execute(sql`update matches set status = ${status}::match_status, sets = ${JSON.stringify(ours)}::jsonb, winner_entry_id = ${winner}, absent_entry_id = ${absent}, absent_reason = case when ${absent}::text is not null then 'NO_NOTICE' end where id = ${m.id} and status in ('SCHEDULED', 'VOID')`);
       stats.updated++;
     }
   }
