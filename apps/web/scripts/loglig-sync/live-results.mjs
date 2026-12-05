@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCategory, buildDoubles, parseCategoryPage } from './parse.mjs';
+import { buildCategory, buildDoubles, parseCategoryPage, sameCompetition } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
 import { competitionFromApi } from './api-draws.mjs';
 import { createHash } from 'node:crypto';
@@ -79,16 +79,36 @@ const findLive = (title) => {
   return byName.get(n) ?? live.find((t) => { const m = norm(t.name); const [short, long] = m.length <= n.length ? [m, n] : [n, m]; return short.length >= 8 && nums(m) === nums(n) && ` ${long} `.includes(` ${short} `); });
 };
 
-// 1. Results from the Loglig app's public tournament API (loglig.com:8443, not the rate-limited draw pages): every finished match of a competition in one request,
-//    with an explicit status (final / walkover / retired) and winner. The site fills in the score and winner of the singles match it already has.
+// Loglig sometimes titles a competition without its year ("פסטיבל גילאי 10 חנוכה זוגות", and last year's has the same title): such a title is matched to the site's tournament
+// of that name only when the competition's own dates (from the API) overlap the tournament's.
+const noYear = (x) => x.replace(/\b20\d\d\b/g, ' ').replace(/\s+/g, ' ').trim();
+const yearless = new Map(); // leagueId -> { start, end } ms
 const apiLists = [];
 for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'CompetitionsSenior', 'CompetitionsAdult', 'CompetitionsDaily']) apiLists.push(...(await getJson(`${API}/Union/${ep}/${UNION}?seasonId=${season}`, [])));
+for (const c of apiLists) {
+  const id = c.categoriLIstItem?.[0]?.Id;
+  if (!id || /\b20\d\d\b/.test(c.CompetitionTitle) || findLive(c.CompetitionTitle) || !live.some((t) => sameCompetition(noYear(t.name), c.CompetitionTitle))) continue;
+  const meta = await getJson(`${API}/public/tournament/${id}/meta`, null);
+  if (meta) yearless.set(id, { start: Date.parse(meta.startDate), end: Date.parse(meta.endDate) });
+}
+/** The site's not-finished tournament for a Loglig competition (an item of the app's lists). */
+function matchLive(c) {
+  const t = findLive(c.CompetitionTitle);
+  if (t) return t;
+  const d = yearless.get(c.categoriLIstItem?.[0]?.Id);
+  if (!d) return undefined;
+  return live.find((x) => sameCompetition(noYear(x.name), c.CompetitionTitle) && d.start <= Date.parse(x.endDate) + 2 * 864e5 && d.end >= Date.parse(x.startDate) - 2 * 864e5);
+}
+
+// 1. Results from the Loglig app's public tournament API (loglig.com:8443, not the rate-limited draw pages): every finished match of a competition in one request,
+//    with an explicit status (final / walkover / retired) and winner. The site fills in the score and winner of the singles match it already has.
 const games = [];
 const liveComps = [];
 for (const c of apiLists) {
   const leagueId = c.categoriLIstItem?.[0]?.Id;
-  if (!leagueId || !findLive(c.CompetitionTitle)) continue;
-  liveComps.push({ c, leagueId, t: findLive(c.CompetitionTitle) });
+  const t = matchLive(c);
+  if (!leagueId || !t) continue;
+  liveComps.push({ c, leagueId, t });
   const meta = await getJson(`${API}/public/tournament/${leagueId}/meta`, null);
   const results = await getJson(`${API}/public/tournament/${leagueId}/results`, []);
   const catName = new Map((meta?.categories ?? []).map((k) => [k.id, k.name]));
@@ -141,7 +161,7 @@ for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'Competitio
 
 let sent = 0;
 for (const c of lists) {
-  const t = findLive(c.CompetitionTitle);
+  const t = matchLive(c);
   if (!t) continue;
   const categories = [], doubles = [];
   for (const k of c.categoriLIstItem ?? []) {
