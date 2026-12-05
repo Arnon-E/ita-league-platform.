@@ -469,3 +469,18 @@ describe('live games with the app\'s own status and winner', () => {
     expect(rows.map((x) => `${x.status}:${x.winner}`).sort()).toEqual(['RETIRED:אבי כהן', 'RETIRED:יוסי כץ', 'WALKOVER:גדי מור']);
   });
 });
+
+describe('live refresh of some categories (resultsOnly)', () => {
+  it('leaves the other categories alone and stores an unscheduled match without a start', async () => {
+    await resetDb();
+    const full = { ...doc, name: 'ארצית בדיקה 2026', start: '2026-12-01', end: '2026-12-12' };
+    await importCompetition(db, validateCompetitionImport(full), new Date('2026-12-05'));
+    const part = { ...full, resultsOnly: true, categories: [{ ...doc.categories[1]!, matches: [m({ done: false, unscheduled: true, start: '1970-01-01T00:00:00.000Z', a: p('נועה אבן'), b: p('מאיה זהב') })] }] };
+    await importCompetition(db, validateCompetitionImport(part), new Date('2026-12-05'));
+    const cats = await db.select().from(schema.categories);
+    expect(cats.map((c) => c.name).sort()).toEqual(['בנות 14', 'בנים 12']); // בנים 12 was not in the refresh and stays
+    const rows = await db.execute(sql`select m.scheduled_start from matches m join categories c on c.id = m.category_id where c.name = 'בנות 14'`) as unknown as { scheduled_start: string | null }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.scheduled_start).toBeNull();
+  });
+});

@@ -16,6 +16,8 @@ export interface MatchIn {
   a: PersonIn; b: PersonIn; sets: SetIn[]; retired: boolean; walkover: boolean;
   /** Who the source says won, when the score cannot tell (a walkover, a retirement): the Masters pages mark the winner. */
   winner?: 'a' | 'b';
+  /** The source has not scheduled the match yet (no time or court): stored without a start. */
+  unscheduled?: boolean;
 }
 export interface CategoryIn { name: string; source: string; gender: Gender; age: number | null; format: 'KNOCKOUT' | 'GROUPS_KNOCKOUT'; matches: MatchIn[] }
 /** A doubles draw ("בנים 12 זוגות"): each side is a pair, "A / B". */
@@ -82,7 +84,7 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
         start: Date.parse(m.start) >= REAL_FROM ? new Date(m.start).toISOString() : `${b.start}T00:00:00.000Z`, kind: m.kind === 'NB' ? 'NB' : m.kind === 'St' ? 'St' : '', venue: clean(m.venue, 120), done: !!m.done,
         a: { name: an, club: canonicalClub(clean(m.a.club, 120)) }, b: { name: bn, club: canonicalClub(clean(m.b.club, 120)) },
         sets: (Array.isArray(m.sets) ? m.sets : []).slice(0, 5).map((s) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0, ...(s.superTb ? { superTb: true } : {}) })),
-        retired: !!m.retired, walkover: !!m.walkover, ...(m.winner === 'a' || m.winner === 'b' ? { winner: m.winner } : {}),
+        retired: !!m.retired, walkover: !!m.walkover, ...(m.winner === 'a' || m.winner === 'b' ? { winner: m.winner } : {}), ...(m.unscheduled ? { unscheduled: true } : {}),
       });
     }
     total += matches.length;
@@ -105,7 +107,7 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
         start: Date.parse(m.start) >= REAL_FROM ? new Date(m.start).toISOString() : `${b.start}T00:00:00.000Z`, kind: m.kind === 'NB' ? 'NB' : m.kind === 'St' ? 'St' : '', venue: clean(m.venue, 120), done: !!m.done,
         a: { name: an, club: canonicalClub(clean(m.a.club, 120)) }, b: { name: bn, club: canonicalClub(clean(m.b.club, 120)) },
         sets: (Array.isArray(m.sets) ? m.sets : []).slice(0, 5).map((s) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0, ...(s.superTb ? { superTb: true } : {}) })),
-        retired: !!m.retired, walkover: !!m.walkover, ...(m.winner === 'a' || m.winner === 'b' ? { winner: m.winner } : {}),
+        retired: !!m.retired, walkover: !!m.walkover, ...(m.winner === 'a' || m.winner === 'b' ? { winner: m.winner } : {}), ...(m.unscheduled ? { unscheduled: true } : {}),
       });
     }
     total += ms.length;
@@ -216,11 +218,12 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       await tx.delete(schema.categories).where(and(eq(schema.categories.tournamentId, tid), inArray(schema.categories.name, input.categories.map((c) => c.name))));
       // once the draws are published the competition is a mirror of Loglig: categories of an older import that are not in this one
       // (the same draw once labelled "· בית הגמר", say) would only show every match twice
-      if (input.categories.some((c) => c.matches.length)) {
+      // (a live refresh that brings only some categories leaves the others as they are)
+      if (!input.resultsOnly && input.categories.some((c) => c.matches.length)) {
         await tx.delete(schema.categories).where(and(eq(schema.categories.tournamentId, tid), notInArray(schema.categories.name, input.categories.map((c) => c.name))));
       }
       // placeholder categories from an earlier run (before the draw existed) that nobody entered and that have no matches
-      await tx.execute(sql`
+      if (!input.resultsOnly) await tx.execute(sql`
         delete from categories c where c.tournament_id = ${tid}
           and not exists (select 1 from entries e where e.category_id = c.id and coalesce(e.source, '') <> 'loglig') and not exists (select 1 from matches m where m.category_id = c.id)
           and c.name not in (select jsonb_array_elements_text(${JSON.stringify(input.categories.map((c) => c.name))}::jsonb))`);
@@ -404,7 +407,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
           id: x.id, stage: m.stage, round: m.round, index, group: m.group ? groupId.get(m.group) ?? null : null,
           a: x.a, b: x.b, status: state, sets: state === 'WALKOVER' || state === 'VOID' ? [] : m.sets, winner, absent,
           court: m.venue || null, kind: m.kind === 'NB' ? 'NOT_BEFORE' : m.kind === 'St' ? 'EXACT' : null,
-          start: m.kind !== 'NB' ? m.start : null, nb: m.kind === 'NB' ? m.start : null,
+          start: m.kind !== 'NB' && !m.unscheduled ? m.start : null, nb: m.kind === 'NB' ? m.start : null,
         };
       });
       for (let i = 0; i < rows.length; i += 400) {

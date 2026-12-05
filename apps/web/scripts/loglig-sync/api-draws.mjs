@@ -1,0 +1,127 @@
+// Draws, schedules and results of a competition from the Loglig app's public tournament API (loglig.com:8443/api/public/tournament/<leagueId>/...),
+// shaped like parse.mjs's buildCategory so importCompetition takes them unchanged. Unlike the draw pages (loglig.com:2053, which Cloudflare blocks
+// when read often) this API is open, and it says outright who won a walkover or a retirement.
+//
+//   categories/<id>            the draw as a tree: every match (played or not) with its two feeder matches and its position (slot), plus the groups
+//   categories/<id>/matches    matches already played, with day, time and court
+//   order-of-play?day=         the matches scheduled for a day, with time and court
+import { genderOf, ageOf, israelToUtc } from './parse.mjs';
+
+const API = 'https://loglig.com:8443/api/public/tournament';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function getJson(url, fallback) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await sleep(150);
+    try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (r.ok) return await r.json(); if (r.status === 404) break; } catch { /* try again */ }
+    await sleep(1500 * attempt);
+  }
+  if (fallback !== undefined) return fallback;
+  throw new Error(`public API unreachable: ${url}`);
+}
+
+/** Rounds by distance from the final (parse.mjs koRound: final = 0). P34 is the third-place match, played in the semifinal round. */
+const DEPTH = { F: 0, SF: 1, P34: 1, QF: 2, R16: 3, R32: 4, R64: 5, R128: 6, R256: 7 };
+
+const names = (side) => (side?.players ?? []).map((p) => p.name).join(' / ');
+const ids = (side) => (side?.players ?? []).map((p) => p.id).sort((a, b) => a - b).join(',');
+/** A side that is a real person (or pair) on the draw: not a bye, not "Winner" / "Loser" waiting for an earlier match. */
+const known = (side) => !side?.isBye && (side?.players?.length ?? 0) > 0;
+const pairKey = (catId, code, a, b) => `${catId}|${code}|${[ids(a), ids(b)].sort().join('~')}`;
+
+/** Sets as the site stores them (a, b from the first side); the decider played to 10 or more is the match tiebreak. */
+function setsOf(score) {
+  return (score?.sets ?? []).slice(0, 5).map(([a, b], i) => (i === 2 && (a >= 10 || b >= 10) ? { a, b, superTb: true } : { a, b }));
+}
+
+/**
+ * One match document from an API match / draw node.
+ * `when`: { day, time, court } from the played list or the order of play (a draw node has none), may be undefined.
+ */
+function matchDoc(n, when, extra) {
+  const done = ['final', 'walkover', 'retired'].includes(n.statusCode);
+  const start = when?.day ? israelToUtc(`${when.day}T${when.time || '00:00'}`) : '1970-01-01T00:00:00.000Z';
+  return {
+    ...extra, start, kind: '', venue: when?.court ?? '', done, ...(when?.day ? {} : { unscheduled: true }),
+    a: { name: names(n.sideA), club: '' }, b: { name: names(n.sideB), club: '' },
+    sets: n.statusCode === 'walkover' ? [] : setsOf(n.score), retired: n.statusCode === 'retired' || !!n.score?.retired, walkover: n.statusCode === 'walkover',
+    ...(n.winner === 'A' ? { winner: 'a' } : n.winner === 'B' ? { winner: 'b' } : {}),
+  };
+}
+
+/** Tree position of every node: the order a round's matches are drawn top to bottom, found from the final down through the feeder links. */
+function treeOrder(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const isChild = new Set(nodes.flatMap((n) => [n.parentId1, n.parentId2]).filter(Boolean));
+  const roots = nodes.filter((n) => !isChild.has(n.id) && n.roundCode !== 'P34').sort((x, y) => (DEPTH[x.roundCode] ?? 0) - (DEPTH[y.roundCode] ?? 0));
+  const order = new Map();
+  const walk = (n) => { if (!n || order.has(n.id)) return; for (const c of [n.parentId1, n.parentId2]) walk(byId.get(c)); order.set(n.id, order.size); };
+  for (const r of roots) walk(r);
+  for (const n of nodes) if (!order.has(n.id)) order.set(n.id, order.size + 1000 + n.slot); // a node outside the tree (third place): after the tree, by its slot
+  return order;
+}
+
+/**
+ * A category document (singles) from the API.
+ * @param cat    an entry of meta.categories
+ * @param detail categories/<id>
+ * @param played categories/<id>/matches
+ * @param planned order-of-play slots of the competition's days (each with catId, roundCode, sideA, sideB, time, plus `day`)
+ */
+export function categoryFromApi(cat, detail, played, planned) {
+  const when = new Map();
+  for (const m of played) when.set(pairKey(m.catId, m.roundCode === 'GROUP' ? `GROUP:${m.group ?? ''}` : m.roundCode, m.sideA, m.sideB), { day: m.day, time: m.time, court: m.court });
+  for (const s of planned) if (s.catId === cat.id && !when.has(pairKey(s.catId, s.roundCode === 'GROUP' ? `GROUP:${s.group ?? ''}` : s.roundCode, s.sideA, s.sideB))) when.set(pairKey(s.catId, s.roundCode === 'GROUP' ? `GROUP:${s.group ?? ''}` : s.roundCode, s.sideA, s.sideB), { day: s.day, time: s.time, court: s.court?.name ?? '' });
+  const single = (n) => n.sideA?.players?.length === 1 && n.sideB?.players?.length === 1;
+  const matches = [];
+
+  // group stage: the played list, plus group matches the order of play has scheduled (it does not say which group: matched on the pair)
+  const groupOf = new Map();
+  for (const g of detail.groups ?? []) for (const st of g.standings ?? []) for (const p of st.players ?? []) groupOf.set(p.id, g.name);
+  const groupMatches = new Map();
+  for (const m of played) if (m.stage === 'group' && single(m)) groupMatches.set(pairKey(m.catId, 'G', m.sideA, m.sideB), m);
+  for (const s of planned) if (s.catId === cat.id && s.roundCode === 'GROUP' && single(s)) { const k = pairKey(s.catId, 'G', s.sideA, s.sideB); if (!groupMatches.has(k)) groupMatches.set(k, s); }
+  for (const m of groupMatches.values()) {
+    const group = m.group ?? groupOf.get(m.sideA.players[0].id) ?? 'בית 1';
+    matches.push(matchDoc(m, when.get(pairKey(m.catId ?? cat.id, `GROUP:${m.group ?? ''}`, m.sideA, m.sideB)) ?? { day: m.day, time: m.time, court: m.court?.name ?? m.court }, { stage: 'GROUP', group, round: 1, place: 1, order: matches.length }));
+  }
+
+  // knockout: the draw tree; a node is a match once both its players are known
+  const nodes = (detail.draw ?? []).flatMap((d) => d.nodes.map((n) => ({ ...n, kind: d.kind })));
+  const real = nodes.filter((n) => DEPTH[n.roundCode] !== undefined && single(n) && known(n.sideA) && known(n.sideB));
+  if (real.length) {
+    const maxDepth = Math.max(...real.map((n) => DEPTH[n.roundCode]));
+    const order = new Map();
+    for (const d of detail.draw) { const o = treeOrder(d.nodes); for (const [id, i] of o) order.set(id, (d.kind === 'main' ? 0 : 100000) + i); }
+    real.sort((x, y) => order.get(x.id) - order.get(y.id));
+    // a round's matches in top-to-bottom order: the tree order walks leaves first, so sort within the round
+    const byRound = new Map();
+    for (const n of real) byRound.set(n.roundCode, [...(byRound.get(n.roundCode) ?? []), n]);
+    for (const [, list] of byRound) list.sort((x, y) => order.get(x.id) - order.get(y.id));
+    for (const n of real) {
+      const w = when.get(pairKey(cat.id, n.roundCode, n.sideA, n.sideB));
+      matches.push(matchDoc(n, w, { stage: 'KO', round: maxDepth - DEPTH[n.roundCode] + 1, place: n.kind === 'main' || n.roundCode === 'P34' ? 1 : 2, order: matches.length }));
+    }
+  }
+  if (!matches.length) return null;
+  const hasGroups = matches.some((m) => m.stage === 'GROUP');
+  return { name: cat.name, source: String(cat.id), gender: genderOf(cat.name), age: ageOf(cat.name), format: hasGroups ? 'GROUPS_KNOCKOUT' : 'KNOCKOUT', matches };
+}
+
+/** All singles categories of one competition from the API: [{ categories, playDays }]. Doubles categories (type 'doubles') are left to the draw pages. */
+export async function competitionFromApi(leagueId) {
+  const meta = await getJson(`${API}/${leagueId}/meta`);
+  const planned = [];
+  for (const day of meta.playDays ?? []) {
+    const oop = await getJson(`${API}/${leagueId}/order-of-play?day=${day}`, { courts: [] });
+    for (const c of oop.courts ?? []) for (const s of c.slots ?? []) planned.push({ ...s, day, court: c.court });
+  }
+  const categories = [];
+  for (const cat of meta.categories ?? []) {
+    if (cat.type !== 'singles') continue;
+    const detail = await getJson(`${API}/${leagueId}/categories/${cat.id}`);
+    const played = await getJson(`${API}/${leagueId}/categories/${cat.id}/matches`, []);
+    const doc = categoryFromApi(cat, detail, played, planned);
+    if (doc && !categories.some((x) => x.name === doc.name)) categories.push(doc);
+  }
+  return { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories };
+}

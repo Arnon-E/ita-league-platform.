@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
+import { competitionFromApi } from './api-draws.mjs';
+import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API = 'https://loglig.com:8443/api';
@@ -82,9 +84,11 @@ const findLive = (title) => {
 const apiLists = [];
 for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'CompetitionsSenior', 'CompetitionsAdult', 'CompetitionsDaily']) apiLists.push(...(await getJson(`${API}/Union/${ep}/${UNION}?seasonId=${season}`, [])));
 const games = [];
+const liveComps = [];
 for (const c of apiLists) {
   const leagueId = c.categoriLIstItem?.[0]?.Id;
   if (!leagueId || !findLive(c.CompetitionTitle)) continue;
+  liveComps.push({ c, leagueId, t: findLive(c.CompetitionTitle) });
   const meta = await getJson(`${API}/public/tournament/${leagueId}/meta`, null);
   const results = await getJson(`${API}/public/tournament/${leagueId}/results`, []);
   const catName = new Map((meta?.categories ?? []).map((k) => [k.id, k.name]));
@@ -103,6 +107,28 @@ for (let i = 0; i < games.length && push; i += 1500) {
   console.log('live games', res.status, (await res.text()).slice(0, 200));
 }
 
+// 1b. The draws themselves from the same API (the tree with each match's position, the order of play for times and courts): who plays next, new rounds, the schedule.
+//     Sent only when a competition's draws changed since the last run (a hash kept in .loglig-dump), so the database is written when something happened.
+//     Categories the API has no draw for yet are the only ones left to the draw pages below.
+const hashFile = path.resolve(here, '../../.loglig-dump/live-draws-hash.json');
+let hashes = {};
+try { hashes = JSON.parse(readFileSync(hashFile, 'utf8')); } catch { /* first run */ }
+const apiCats = new Set(); // category ids (TeamId) the API gave a draw for
+for (const { c, leagueId, t } of liveComps) {
+  let api;
+  try { api = await competitionFromApi(leagueId); } catch (e) { console.warn(`!! ${t.name}: draws from the API failed (${e.message}), left to the draw pages`); continue; }
+  for (const k of api.categories) apiCats.add(Number(k.source));
+  console.log(`${t.name}: ${api.categories.length} categories with draws from the API, ${api.categories.reduce((n, k) => n + k.matches.length, 0)} matches`);
+  if (!api.categories.length) continue;
+  const hash = createHash('sha1').update(JSON.stringify(api.categories)).digest('hex');
+  if (hashes[t.name] === hash) { console.log('  unchanged since the last run, nothing sent'); continue; }
+  if (!push) continue;
+  const doc = { kind: 'competition', resultsOnly: true, name: t.name, start: String(t.startDate).slice(0, 10), end: String(t.endDate).slice(0, 10), feeShekel: 0, level: 'NATIONAL', venues: [], categories: api.categories };
+  const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify(doc) });
+  console.log('  draws', res.status, (await res.text()).slice(0, 200));
+  if (res.ok) { hashes[t.name] = hash; writeFileSync(hashFile, JSON.stringify(hashes)); }
+}
+
 // 2. Draw pages (rate limited by Loglig): a full read is only needed for what the day list cannot tell (who plays next, new draws, schedule), so about once an hour
 const hourAgo = Date.now() - 50 * 60 * 1000;
 let lastHtml = 0;
@@ -119,6 +145,7 @@ for (const c of lists) {
   if (!t) continue;
   const categories = [], doubles = [];
   for (const k of c.categoriLIstItem ?? []) {
+    if (apiCats.has(k.TeamId)) continue; // the API already gave this draw
     try {
       const page = await readCategory(k.TeamId, c.season);
       if (!page || !page.matches.length) continue;
