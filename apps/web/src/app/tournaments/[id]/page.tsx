@@ -628,7 +628,7 @@ async function DrawTab({ d, manage, hl }: { d: Detail; manage: boolean; hl: Set<
               <div key={g.groupId} className="card" style={{ overflow: 'auto' }}>
                 {/* group names come from the draw as "בית 1": in English they read "Group 1" */}
                 <strong>{tt('שלב הבתים') === 'שלב הבתים' ? g.name : g.name.replace(/^בית(?=\s*\d)/, 'Group')}</strong>
-                <table><thead><tr><th>#</th><th>{tt('שחקן')}</th><th>{tt('מש׳')}</th><th>{tt('נצ׳')}</th><th>{tt('הפ׳')}</th><th>{tt('סטים')}</th><th>{tt('גיימים')}</th></tr></thead><tbody>
+                <table><thead><tr><th>#</th><th>{tt('שחקן')}</th><th>{tt('מש׳')}</th><th>{tt('נצ׳')}</th><th>{tt('הפ׳')}</th><th title={tt('זכה–הפסיד')}>{tt('סטים')}<br /><small className="muted">{tt('ז–ה')}</small></th><th title={tt('זכה–הפסיד')}>{tt('גיימים')}<br /><small className="muted">{tt('ז–ה')}</small></th></tr></thead><tbody>
                   {g.standings.map((s) => <tr key={s.id}><td>{s.rank}</td><td>{d.names.get(s.id)}</td><td>{s.played}</td><td>{s.wins}</td><td>{s.losses}</td><td dir="ltr" style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>{s.setsFor}–{s.setsAgainst}</td><td dir="ltr" style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>{s.gamesFor}–{s.gamesAgainst}</td></tr>)}
                 </tbody></table>
               </div>

@@ -186,6 +186,8 @@ const EN: Record<string, string> = {
   'הפ׳': 'L',
   'סטים': 'Sets',
   'גיימים': 'Games',
+  'ז–ה': 'W–L',
+  'זכה–הפסיד': 'Won–Lost',
   'שלב': 'Stage',
   'מגרש / שעה': 'Court / time',
   'פרטים': 'Details',
