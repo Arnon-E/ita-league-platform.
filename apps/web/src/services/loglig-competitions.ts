@@ -701,7 +701,7 @@ export function validateLiveGames(x: unknown): LiveGameIn[] {
 
 /** Finishes the matches the app reports as played: for a tournament that is not finished, a SCHEDULED singles match of the same two players in the same category gets its score and winner. The draw itself (who plays whom next) still comes from the draw-page import. */
 export async function importLiveGames(db: Db, games: LiveGameIn[]) {
-  const stats = { games: games.length, updated: 0, unmatched: 0 };
+  const stats = { games: games.length, updated: 0, alreadyDone: 0, unmatched: 0 };
   // a walkover or a retirement says who won; a normal result needs a score that is a finished match
   const done = games.map((g) => ({ g, sets: g.status && g.winner ? (g.status === 'walkover' ? [] : g.sets.slice(0, 5).map((s, i) => ({ a: s.a, b: s.b, ...(i === 2 && (s.a >= 10 || s.b >= 10) ? { superTb: true } : {}) }))) : liveGameSets(g.sets) })).filter((x): x is { g: LiveGameIn; sets: SetIn[] } => !!x.sets);
   if (!done.length) return stats;
@@ -711,17 +711,20 @@ export async function importLiveGames(db: Db, games: LiveGameIn[]) {
     const mine = done.filter((x) => x.g.competition === comp);
     if (!t) { stats.unmatched += mine.length; continue; }
     const rows = (await db.execute(sql`
-      select m.id, c.name as category, m.a_entry_id as a_entry, m.b_entry_id as b_entry,
+      select m.id, m.status, c.name as category, m.a_entry_id as a_entry, m.b_entry_id as b_entry,
              pa.first_name || ' ' || pa.last_name as a_name, pb.first_name || ' ' || pb.last_name as b_name
       from matches m join categories c on c.id = m.category_id
         join entries ea on ea.id = m.a_entry_id join players pa on pa.id = ea.player_id
         join entries eb on eb.id = m.b_entry_id join players pb on pb.id = eb.player_id
-      where c.tournament_id = ${t.id} and m.status in ('SCHEDULED', 'VOID') and c.name in (select jsonb_array_elements_text(${JSON.stringify([...new Set(mine.map((x) => x.g.category))])}::jsonb))`)) as unknown as
-      { id: string; category: string; a_entry: string; b_entry: string; a_name: string; b_name: string }[];
+      where c.tournament_id = ${t.id} and c.name in (select jsonb_array_elements_text(${JSON.stringify([...new Set(mine.map((x) => x.g.category))])}::jsonb))`)) as unknown as
+      { id: string; status: string; category: string; a_entry: string; b_entry: string; a_name: string; b_name: string }[];
     for (const { g, sets } of mine) {
       const ka = nameKey(g.a), kb = nameKey(g.b);
-      const m = rows.find((r) => r.category === g.category && ((nameKey(r.a_name) === ka && nameKey(r.b_name) === kb) || (nameKey(r.a_name) === kb && nameKey(r.b_name) === ka)));
+      // the same pair can meet twice in a category (a group match, then the knockout): the one still open is the one to fill in
+      const same = rows.filter((r) => r.category === g.category && ((nameKey(r.a_name) === ka && nameKey(r.b_name) === kb) || (nameKey(r.a_name) === kb && nameKey(r.b_name) === ka)));
+      const m = same.find((r) => r.status === 'SCHEDULED' || r.status === 'VOID') ?? same[0];
       if (!m) { stats.unmatched++; continue; }
+      if (m.status !== 'SCHEDULED' && m.status !== 'VOID') { stats.alreadyDone++; continue; } // finished by an earlier run or import
       const swapped = nameKey(m.a_name) !== ka;
       const ours = swapped ? sets.map((s) => ({ ...s, a: s.b, b: s.a })) : sets;
       const w = wonSets(ours);
