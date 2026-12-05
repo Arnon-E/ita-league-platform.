@@ -29,7 +29,7 @@ export default async function League({ params, searchParams }: { params: Promise
             <strong>{g.name}</strong>
             <table><thead><tr><th>#</th><th>{t('קבוצה')}</th><th>{t('מש׳')}</th><th>{t('נק׳')}</th><th>{t('נצ׳')}</th><th>{t('הפ׳')}</th><th>{t('סטים')}</th><th>{t('גיימים')}</th></tr></thead><tbody>
               {g.standings.map((s) => (
-                <tr key={s.team}><td>{s.rank}</td><td><a href={`?team=${encodeURIComponent(s.team)}`}>{s.team}</a></td><td>{s.played}</td><td><strong>{s.points}</strong></td><td>{s.wins}</td><td>{s.losses}</td><td>{s.setsFor}–{s.setsAgainst}</td><td>{s.gamesFor}–{s.gamesAgainst}</td></tr>
+                <tr key={s.team}><td>{s.rank}</td><td><a href={`?team=${encodeURIComponent(s.team)}`}>{s.team}</a></td><td>{s.played}</td><td><strong>{s.points}</strong></td><td>{s.wins}</td><td>{s.losses}</td><td dir="ltr" style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>{s.setsFor}–{s.setsAgainst}</td><td dir="ltr" style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>{s.gamesFor}–{s.gamesAgainst}</td></tr>
               ))}
             </tbody></table>
           </div>
