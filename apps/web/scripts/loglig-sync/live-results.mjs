@@ -4,8 +4,9 @@
 // registration deadline are left alone (resultsOnly).
 //
 //   node scripts/loglig-sync/live-results.mjs --url <site>            # dry run: reads Loglig, sends nothing
-//   node scripts/loglig-sync/live-results.mjs --push --url <site>
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+//   node scripts/loglig-sync/live-results.mjs --push --url <site>   # add --force to read the draw pages although they were read within the hour
+// Scores come every run from the Loglig app's day list; the draw pages (blocked by Loglig when asked too often) are read about once an hour.
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage } from './parse.mjs';
@@ -41,10 +42,9 @@ async function getText(url) {
 // Loglig (behind Cloudflare) answers HTTP 429 with Retry-After when it is asked too much. That is not "no draw yet": the run stops, the wait is saved,
 // and the 10-minute runs that follow stay away until it is over (asking during a block only prolongs it).
 const coolFile = path.resolve(here, '../../.loglig-dump/live-results-cooldown.json');
-try {
-  const until = JSON.parse(readFileSync(coolFile, 'utf8')).until;
-  if (until > Date.now()) { console.log(`Loglig asked us to wait: skipping until ${new Date(until).toISOString()}`); process.exit(0); }
-} catch { /* no cooldown saved */ }
+let coolUntil = 0;
+try { coolUntil = JSON.parse(readFileSync(coolFile, 'utf8')).until || 0; } catch { /* no cooldown saved */ }
+const htmlStamp = path.resolve(here, '../../.loglig-dump/live-results-html.stamp');
 class RateLimited extends Error { constructor(seconds) { super(`429 rate limited, retry after ${seconds}s`); this.seconds = seconds; } }
 async function readCategory(teamId, season) {
   const url = `https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${teamId}?seasonId=${season}`;
@@ -69,6 +69,7 @@ const live = (await getJson(`${site}/api/v1/tournaments`, [])).filter((t) => !['
 console.log(`${live.length} tournaments on the site that are not finished`);
 if (!live.length) process.exit(0);
 const byName = new Map(live.map((t) => [norm(t.name), t]));
+
 // the site's title can carry a prefix Loglig's lacks ("אליפות ארצית חנוכה 2026" vs "ארצית חנוכה 2026"): same numbers, one title inside the other
 const nums = (x) => (x.match(/\d+/g) ?? []).sort().join(',');
 const findLive = (title) => {
@@ -76,6 +77,31 @@ const findLive = (title) => {
   return byName.get(n) ?? live.find((t) => { const m = norm(t.name); const [short, long] = m.length <= n.length ? [m, n] : [n, m]; return short.length >= 8 && nums(m) === nums(n) && ` ${long} `.includes(` ${short} `); });
 };
 
+// 1. Results from the Loglig app's day list (loglig.com:8443, not the rate-limited draw pages): every game of a day in one request, today's and yesterday's
+//    (a match that ended after midnight). Singles that finished; the site fills in the score and the winner of the match it already has.
+const israelDay = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(Date.now() + offset * 864e5));
+const games = [];
+for (const day of [israelDay(-1), israelDay(0)]) {
+  const j = await getJson(`${API}/NewUnion/GetTennisUnionGames/${UNION}/${day}`, { UnionCompetitionGames: [] });
+  for (const g of j.UnionCompetitionGames ?? []) {
+    if (g.FirstPairPlayerName || g.SecondPairPlayerName || !g.SetsScores?.length) continue; // doubles stay with the draw pages
+    games.push({ competition: g.CompetitionName, category: g.CategoryName, a: g.FirstPlayerName, b: g.SecondPlayerName, sets: [...g.SetsScores].sort((x, y) => x.SetNumber - y.SetNumber).map((s) => ({ a: s.FirstPlayerScore, b: s.SecondPlayerScore })) });
+  }
+}
+const known = games.filter((g) => findLive(g.competition));
+console.log(`app day lists: ${games.length} games with a score, ${known.length} in competitions that are on`);
+if (push && known.length) {
+  const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify({ kind: 'live-games', games: known }) });
+  console.log('live games', res.status, (await res.text()).slice(0, 200));
+}
+
+// 2. Draw pages (rate limited by Loglig): a full read is only needed for what the day list cannot tell (who plays next, new draws, schedule), so about once an hour
+const hourAgo = Date.now() - 50 * 60 * 1000;
+let lastHtml = 0;
+try { lastHtml = statSync(htmlStamp).mtimeMs; } catch { /* never */ }
+if (coolUntil > Date.now()) { console.log(`Loglig asked us to wait: draw pages skipped until ${new Date(coolUntil).toISOString()}`); process.exit(0); }
+if (!args.includes('--force') && lastHtml > hourAgo) { console.log('draw pages were read less than 50 minutes ago, skipping'); process.exit(0); }
+if (push) writeFileSync(htmlStamp, new Date().toISOString());
 const lists = [];
 for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'CompetitionsSenior', 'CompetitionsAdult', 'CompetitionsDaily']) lists.push(...(await getJson(`${API}/Union/${ep}/${UNION}?seasonId=${season}`, [])).map((c) => ({ ...c, season })));
 

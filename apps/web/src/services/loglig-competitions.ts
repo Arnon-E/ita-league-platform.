@@ -677,3 +677,55 @@ export async function removeLatinPlayers(db: Db) {
       and not exists (select 1 from entries e where e.player_id = p.id)`)) as unknown as { id: string }[];
   return deletePlayersById(db, ids.map((r) => r.id));
 }
+
+// ---- live results from the Loglig app's day list (GetTennisUnionGames): scores only, no draw pages ----
+export interface LiveGameIn { competition: string; category: string; a: string; b: string; sets: { a: number; b: number }[] }
+const nameKey = (s: string) => s.replace(/\s+/g, ' ').trim().split(' ').sort().join(' ');
+
+/** The app's set list for one game as the site stores it; the decider played to 10 or more is the match tiebreak. Null while the score is not a finished match. */
+export function liveGameSets(raw: { a: number; b: number }[]): SetIn[] | null {
+  const sets: SetIn[] = raw.slice(0, 5).map((s, i) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0, ...(i === 2 && (s.a >= 10 || s.b >= 10) ? { superTb: true } : {}) }));
+  return sets.length && regular(sets) ? sets : null;
+}
+
+export function validateLiveGames(x: unknown): LiveGameIn[] {
+  const b = x as { games?: unknown } | null;
+  if (!Array.isArray(b?.games) || b.games.length > 2000) throw new Error('bad live games');
+  return (b.games as Record<string, unknown>[]).map((g) => ({
+    competition: clean(g.competition), category: clean(g.category), a: clean(g.a), b: clean(g.b),
+    sets: (Array.isArray(g.sets) ? g.sets : []).slice(0, 5).map((s: { a?: unknown; b?: unknown }) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0 })),
+  })).filter((g) => g.competition && g.category && g.a && g.b);
+}
+
+/** Finishes the matches the app reports as played: for a tournament that is not finished, a SCHEDULED singles match of the same two players in the same category gets its score and winner. The draw itself (who plays whom next) still comes from the draw-page import. */
+export async function importLiveGames(db: Db, games: LiveGameIn[]) {
+  const stats = { games: games.length, updated: 0, unmatched: 0 };
+  const done = games.map((g) => ({ g, sets: liveGameSets(g.sets) })).filter((x): x is { g: LiveGameIn; sets: SetIn[] } => !!x.sets);
+  if (!done.length) return stats;
+  const open = await db.select({ id: schema.tournaments.id, name: schema.tournaments.name }).from(schema.tournaments).where(notInArray(schema.tournaments.status, ['FINISHED', 'CANCELLED']));
+  for (const comp of [...new Set(done.map((x) => x.g.competition))]) {
+    const t = open.find((o) => o.name === comp || sameEvent(o.name, comp));
+    const mine = done.filter((x) => x.g.competition === comp);
+    if (!t) { stats.unmatched += mine.length; continue; }
+    const rows = (await db.execute(sql`
+      select m.id, c.name as category, m.a_entry_id as a_entry, m.b_entry_id as b_entry,
+             pa.first_name || ' ' || pa.last_name as a_name, pb.first_name || ' ' || pb.last_name as b_name
+      from matches m join categories c on c.id = m.category_id
+        join entries ea on ea.id = m.a_entry_id join players pa on pa.id = ea.player_id
+        join entries eb on eb.id = m.b_entry_id join players pb on pb.id = eb.player_id
+      where c.tournament_id = ${t.id} and m.status = 'SCHEDULED' and c.name in (select jsonb_array_elements_text(${JSON.stringify([...new Set(mine.map((x) => x.g.category))])}::jsonb))`)) as unknown as
+      { id: string; category: string; a_entry: string; b_entry: string; a_name: string; b_name: string }[];
+    for (const { g, sets } of mine) {
+      const ka = nameKey(g.a), kb = nameKey(g.b);
+      const m = rows.find((r) => r.category === g.category && ((nameKey(r.a_name) === ka && nameKey(r.b_name) === kb) || (nameKey(r.a_name) === kb && nameKey(r.b_name) === ka)));
+      if (!m) { stats.unmatched++; continue; }
+      const swapped = nameKey(m.a_name) !== ka;
+      const ours = swapped ? sets.map((s) => ({ ...s, a: s.b, b: s.a })) : sets;
+      const w = wonSets(ours);
+      const winner = w.a > w.b ? m.a_entry : m.b_entry;
+      await db.execute(sql`update matches set status = 'COMPLETED', sets = ${JSON.stringify(ours)}::jsonb, winner_entry_id = ${winner} where id = ${m.id} and status = 'SCHEDULED'`);
+      stats.updated++;
+    }
+  }
+  return stats;
+}

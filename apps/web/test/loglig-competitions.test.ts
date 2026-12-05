@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { mkUser, resetDb } from './helpers';
-import { addResultOverride, dedupeMirror, importCompetition, removeTournament, validateCompetitionImport } from '@/services/loglig-competitions';
+import { addResultOverride, dedupeMirror, importCompetition, importLiveGames, liveGameSets, removeTournament, validateCompetitionImport } from '@/services/loglig-competitions';
 import { myHome } from '@/services/home';
 import { importRankings } from '@/services/loglig-rankings';
 import { groupStandings } from '@/services/results';
@@ -412,5 +412,39 @@ describe('a run where the source gave no draws', () => {
     expect(await importCompetition(db, empty, new Date('2026-09-19T11:00:00Z'))).toMatchObject({ skipped: true });
     expect(await count()).toBe(before);
     expect((await db.select().from(schema.tournaments).where(eq(schema.tournaments.id, t!.id)))[0]!.status).toBe('IN_PROGRESS');
+  });
+});
+
+describe('liveGameSets (scores from the Loglig app day list)', () => {
+  it('marks a decider played to 10 as the match tiebreak', () => {
+    expect(liveGameSets([{ a: 3, b: 6 }, { a: 6, b: 3 }, { a: 10, b: 6 }])).toEqual([{ a: 3, b: 6 }, { a: 6, b: 3 }, { a: 10, b: 6, superTb: true }]);
+  });
+  it('accepts a straight-sets win', () => {
+    expect(liveGameSets([{ a: 6, b: 2 }, { a: 6, b: 4 }])).toHaveLength(2);
+  });
+  it('is null for a score still in progress or empty', () => {
+    expect(liveGameSets([{ a: 6, b: 2 }, { a: 3, b: 2 }])).toBeNull();
+    expect(liveGameSets([])).toBeNull();
+  });
+});
+
+describe('live games from the Loglig app day list', () => {
+  it('finishes a scheduled match of the same two players (either order), leaves the rest, and does not touch a finished one', async () => {
+    await resetDb();
+    const live = { ...doc, name: 'ארצית בדיקה 2026', start: '2026-12-01', end: '2026-12-12', categories: [{ ...doc.categories[0]!, matches: [
+      m({ done: false, start: '2026-12-05T09:00:00.000Z', a: p('אבי כהן'), b: p('בני לוי') }),
+      m({ done: false, start: '2026-12-05T10:00:00.000Z', a: p('גדי מור'), b: p('דני שחר') }),
+      m({ round: 2, a: p('הלל נחום'), b: p('יוסי כץ'), sets: [{ a: 6, b: 1 }, { a: 6, b: 1 }] }),
+    ] }] };
+    await importCompetition(db, validateCompetitionImport(live), new Date('2026-12-05'));
+    const r = await importLiveGames(db, [
+      { competition: 'ארצית בדיקה 2026', category: 'בנים 12', a: 'לוי בני', b: 'כהן אבי', sets: [{ a: 3, b: 6 }, { a: 6, b: 3 }, { a: 10, b: 6 }] },
+      { competition: 'ארצית בדיקה 2026', category: 'בנים 12', a: 'גדי מור', b: 'דני שחר', sets: [{ a: 6, b: 2 }, { a: 2, b: 1 }] }, // still being played
+      { competition: 'תחרות אחרת', category: 'בנים 12', a: 'x y', b: 'z w', sets: [{ a: 6, b: 0 }, { a: 6, b: 0 }] },
+    ]);
+    expect(r).toMatchObject({ updated: 1, unmatched: 1 });
+    const rows = await db.execute(sql`select m.status, m.sets, w.first_name || ' ' || w.last_name as winner from matches m left join entries e on e.id = m.winner_entry_id left join players w on w.id = e.player_id order by m.round, m.index`) as unknown as { status: string; sets: { a: number; b: number }[]; winner: string | null }[];
+    const done = rows.find((x) => x.status === 'COMPLETED' && x.sets.length === 3)!;
+    expect(done.winner).toBe('בני לוי'); // sets 3-6 6-3 10-6 are the first-listed player's: Levi, listed first by the app
   });
 });
