@@ -117,13 +117,13 @@ const apiCats = new Set(); // category ids (TeamId) the API gave a draw for
 for (const { c, leagueId, t } of liveComps) {
   let api;
   try { api = await competitionFromApi(leagueId); } catch (e) { console.warn(`!! ${t.name}: draws from the API failed (${e.message}), left to the draw pages`); continue; }
-  for (const k of api.categories) apiCats.add(Number(k.source));
-  console.log(`${t.name}: ${api.categories.length} categories with draws from the API, ${api.categories.reduce((n, k) => n + k.matches.length, 0)} matches`);
-  if (!api.categories.length) continue;
-  const hash = createHash('sha1').update(JSON.stringify(api.categories)).digest('hex');
+  for (const k of [...api.categories, ...api.doubles]) apiCats.add(Number(k.source));
+  console.log(`${t.name}: ${api.categories.length} categories with draws from the API, ${api.categories.reduce((n, k) => n + k.matches.length, 0)} matches; ${api.doubles.length} doubles draws, ${api.doubles.reduce((n, k) => n + k.matches.length, 0)} matches`);
+  if (!api.categories.length && !api.doubles.length) continue;
+  const hash = createHash('sha1').update(JSON.stringify([api.categories, api.doubles])).digest('hex');
   if (hashes[t.name] === hash) { console.log('  unchanged since the last run, nothing sent'); continue; }
   if (!push) continue;
-  const doc = { kind: 'competition', resultsOnly: true, name: t.name, start: String(t.startDate).slice(0, 10), end: String(t.endDate).slice(0, 10), feeShekel: 0, level: 'NATIONAL', venues: [], categories: api.categories };
+  const doc = { kind: 'competition', resultsOnly: true, name: t.name, start: String(t.startDate).slice(0, 10), end: String(t.endDate).slice(0, 10), feeShekel: 0, level: 'NATIONAL', venues: [], categories: api.categories, doubles: api.doubles };
   const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify(doc) });
   console.log('  draws', res.status, (await res.text()).slice(0, 200));
   if (res.ok) { hashes[t.name] = hash; writeFileSync(hashFile, JSON.stringify(hashes)); }

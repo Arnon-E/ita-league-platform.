@@ -22,7 +22,7 @@ async function getJson(url, fallback) {
 /** Rounds by distance from the final (parse.mjs koRound: final = 0). P34 is the third-place match, played in the semifinal round. */
 const DEPTH = { F: 0, SF: 1, P34: 1, QF: 2, R16: 3, R32: 4, R64: 5, R128: 6, R256: 7 };
 
-const names = (side) => (side?.players ?? []).map((p) => p.name).join(' / ');
+const names = (side) => (side?.players ?? []).map((p) => String(p.name ?? '').replace(/\s+/g, ' ').trim()).join(' / ');
 const ids = (side) => (side?.players ?? []).map((p) => p.id).sort((a, b) => a - b).join(',');
 /** A side that is a real person (or pair) on the draw: not a bye, not "Winner" / "Loser" waiting for an earlier match. */
 const known = (side) => !side?.isBye && (side?.players?.length ?? 0) > 0;
@@ -68,10 +68,12 @@ function treeOrder(nodes) {
  * @param planned order-of-play slots of the competition's days (each with catId, roundCode, sideA, sideB, time, plus `day`)
  */
 export function categoryFromApi(cat, detail, played, planned) {
+  const doubles = cat.type === 'doubles';
   const when = new Map();
   for (const m of played) when.set(pairKey(m.catId, m.roundCode === 'GROUP' ? `GROUP:${m.group ?? ''}` : m.roundCode, m.sideA, m.sideB), { day: m.day, time: m.time, court: m.court });
   for (const s of planned) if (s.catId === cat.id && !when.has(pairKey(s.catId, s.roundCode === 'GROUP' ? `GROUP:${s.group ?? ''}` : s.roundCode, s.sideA, s.sideB))) when.set(pairKey(s.catId, s.roundCode === 'GROUP' ? `GROUP:${s.group ?? ''}` : s.roundCode, s.sideA, s.sideB), { day: s.day, time: s.time, court: s.court?.name ?? '' });
-  const single = (n) => n.sideA?.players?.length === 1 && n.sideB?.players?.length === 1;
+  // a singles side is one player; a doubles side is a pair (its name "A / B"), possibly with one player not yet known to Loglig (id 0)
+  const single = (n) => (doubles ? !!n.sideA?.players?.length && !!n.sideB?.players?.length : n.sideA?.players?.length === 1 && n.sideB?.players?.length === 1);
   const matches = [];
 
   // group stage: the played list, plus group matches the order of play has scheduled (it does not say which group: matched on the pair)
@@ -104,10 +106,39 @@ export function categoryFromApi(cat, detail, played, planned) {
   }
   if (!matches.length) return null;
   const hasGroups = matches.some((m) => m.stage === 'GROUP');
+  if (doubles) {
+    const bracket = bracketOf(detail.draw ?? []);
+    return { name: cat.name, source: String(cat.id), gender: genderOf(cat.name), age: ageOf(cat.name), matches, ...(bracket ? { bracket } : {}) };
+  }
   return { name: cat.name, source: String(cat.id), gender: genderOf(cat.name), age: ageOf(cat.name), format: hasGroups ? 'GROUPS_KNOCKOUT' : 'KNOCKOUT', matches };
 }
 
-/** All singles categories of one competition from the API: [{ categories, playDays }]. Doubles categories (type 'doubles') are left to the draw pages. */
+/** The knockout tree of a doubles draw as the site draws it: leaves are the pairs of the first round, every inner node the winner's name once decided ('' before),
+ *  { n, c: [children], t?: true when there is a third-place match } (parse.mjs parseBracket). Null when the category has no knockout draw yet. */
+export function bracketOf(draws) {
+  const main = draws.find((d) => d.kind === 'main');
+  if (!main?.nodes?.length) return null;
+  const byId = new Map(main.nodes.map((n) => [n.id, n]));
+  const pair = (side) => (side?.isBye ? '' : names(side));
+  // a pair against a bye goes through without a result
+  const winnerName = (n) => (n.winner === 'A' ? pair(n.sideA) : n.winner === 'B' ? pair(n.sideB) : n.sideB?.isBye && known(n.sideA) ? pair(n.sideA) : n.sideA?.isBye && known(n.sideB) ? pair(n.sideB) : '');
+  // top to bottom the way Loglig draws it: by the draw position (slot) of the first-round matches below
+  const firstSlot = (n) => { const f = [n.parentId1, n.parentId2].map((id) => byId.get(id)).filter(Boolean); return f.length ? Math.min(...f.map(firstSlot)) : (n.slot ?? 0); };
+  const build = (n, depth) => {
+    if (!n || depth > 8) return { n: '', c: [] };
+    const feeders = [n.parentId1, n.parentId2].map((id) => byId.get(id)).filter(Boolean).sort((x, y) => firstSlot(x) - firstSlot(y));
+    // a first-round match: its two sides are the leaves; later rounds hang the two matches they come from
+    const c = feeders.length ? feeders.map((f) => build(f, depth + 1)) : [{ n: pair(n.sideA), c: [] }, { n: pair(n.sideB), c: [] }];
+    return { n: winnerName(n), c };
+  };
+  const isChild = new Set(main.nodes.flatMap((n) => [n.parentId1, n.parentId2]).filter(Boolean));
+  const root = main.nodes.filter((n) => !isChild.has(n.id) && n.roundCode !== 'P34').sort((x, y) => (DEPTH[x.roundCode] ?? 0) - (DEPTH[y.roundCode] ?? 0))[0];
+  if (!root) return null;
+  const tree = build(root, 0);
+  return tree.c.length ? { ...tree, ...(main.nodes.some((n) => n.roundCode === 'P34') ? { t: true } : {}) } : null;
+}
+
+/** All categories of one competition from the API: { name, start, end, categories (singles), doubles }. */
 export async function competitionFromApi(leagueId) {
   const meta = await getJson(`${API}/${leagueId}/meta`);
   const planned = [];
@@ -115,13 +146,14 @@ export async function competitionFromApi(leagueId) {
     const oop = await getJson(`${API}/${leagueId}/order-of-play?day=${day}`, { courts: [] });
     for (const c of oop.courts ?? []) for (const s of c.slots ?? []) planned.push({ ...s, day, court: c.court });
   }
-  const categories = [];
+  const categories = [], doubles = [];
   for (const cat of meta.categories ?? []) {
-    if (cat.type !== 'singles') continue;
+    if (cat.type !== 'singles' && cat.type !== 'doubles') continue;
     const detail = await getJson(`${API}/${leagueId}/categories/${cat.id}`);
     const played = await getJson(`${API}/${leagueId}/categories/${cat.id}/matches`, []);
     const doc = categoryFromApi(cat, detail, played, planned);
-    if (doc && !categories.some((x) => x.name === doc.name)) categories.push(doc);
+    const into = cat.type === 'doubles' ? doubles : categories;
+    if (doc && !into.some((x) => x.name === doc.name)) into.push(doc);
   }
-  return { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories };
+  return { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories, doubles };
 }

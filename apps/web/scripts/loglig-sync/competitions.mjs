@@ -92,9 +92,11 @@ async function apiCategory(teamId, label = '') {
   if (!leagueId) return null;
   if (!apiComps.has(leagueId)) apiComps.set(leagueId, competitionFromApi(leagueId).catch((e) => { console.warn('  public API failed for league', leagueId, String(e.message).slice(0, 80)); return null; }));
   const comp = await apiComps.get(leagueId);
-  const cat = comp?.categories.find((k) => k.source === String(teamId));
+  const single = comp?.categories.find((k) => k.source === String(teamId));
+  const pairs = comp?.doubles.find((k) => k.source === String(teamId));
+  const cat = single ?? pairs;
   if (!cat) return null;
-  return { competition: comp.name, cat: label && !cat.name.includes(label) ? { ...cat, name: `${cat.name} · ${label}` } : cat };
+  return { competition: comp.name, isDoubles: !single, cat: label && !cat.name.includes(label) ? { ...cat, name: `${cat.name} · ${label}` } : cat };
 }
 
 // 1) which competitions exist (per listing, so each keeps its level)
@@ -130,7 +132,7 @@ async function readCompetition({ url, list }) {
       const label0 = ref.section === 'qualifying' ? 'מוקדמות' : ref.section === 'finals' ? 'בית הגמר' : '';
       const fromApi = await apiCategory(ref.id, label0);
       if (fromApi) {
-        if (sameCompetition(fromApi.competition, c.name)) cats.push(fromApi.cat); // some pages embed another competition's draws
+        if (sameCompetition(fromApi.competition, c.name)) (fromApi.isDoubles ? doubles : cats).push(fromApi.cat); // some pages embed another competition's draws
         continue;
       }
       const page = await readDrawPage(ref.id, ref.seasonId, c.name); // retried, and a failed read is reported
@@ -244,7 +246,7 @@ async function mergeAppCompetitions(docs) {
       const cats = [], dbls = [];
       for (const c of a.categories) {
         const fromApi = await apiCategory(c.TeamId);
-        if (fromApi) { if (!cats.some((x) => x.name === fromApi.cat.name)) cats.push(fromApi.cat); continue; }
+        if (fromApi) { const into = fromApi.isDoubles ? dbls : cats; if (!into.some((x) => x.name === fromApi.cat.name)) into.push(fromApi.cat); continue; }
         let page = null;
         for (const season of [a.season, ...SEASONS.recent].filter((x, i, arr) => arr.indexOf(x) === i)) {
           const p = await readDrawPage(c.TeamId, season, a.title);

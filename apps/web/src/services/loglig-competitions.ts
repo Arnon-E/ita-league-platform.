@@ -445,7 +445,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       await tx.execute(sql`delete from doubles_matches where tournament_id = ${tid} and category in (select jsonb_array_elements_text(${JSON.stringify(names)}::jsonb))`);
       await tx.execute(sql`delete from doubles_brackets where tournament_id = ${tid} and category in (select jsonb_array_elements_text(${JSON.stringify(names)}::jsonb))`);
       for (const c of input.doubles) if (c.bracket) await tx.execute(sql`insert into doubles_brackets (tournament_id, category, tree) values (${tid}, ${c.name}, ${JSON.stringify(c.bracket)}::jsonb)`);
-      if (input.doubles.some((c) => c.matches.length)) {
+      if (!input.resultsOnly && !input.partial && input.doubles.some((c) => c.matches.length)) {
         await tx.execute(sql`delete from doubles_matches where tournament_id = ${tid} and category not in (select jsonb_array_elements_text(${JSON.stringify(names)}::jsonb))`);
         await tx.execute(sql`delete from doubles_brackets where tournament_id = ${tid} and category not in (select jsonb_array_elements_text(${JSON.stringify(names)}::jsonb))`);
       }
@@ -466,7 +466,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
           }
           return {
             id: randomUUID(), category: c.name, stage: m.stage, group: m.group ?? null, round: m.round, a1: a1 ?? null, a2: a2 ?? null, b1: b1 ?? null, b2: b2 ?? null,
-            aName: m.a.name, bName: m.b.name, status, sets: m.sets, winner, kind: m.kind || null, start: m.start, court: m.venue || null,
+            aName: m.a.name, bName: m.b.name, status, sets: m.sets, winner, kind: m.kind || null, start: m.unscheduled ? null : m.start, court: m.venue || null,
           };
         });
         for (let i = 0; i < rows.length; i += 400) {

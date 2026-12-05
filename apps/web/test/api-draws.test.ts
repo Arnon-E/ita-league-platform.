@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryFromApi } from '../scripts/loglig-sync/api-draws.mjs';
+import { bracketOf, categoryFromApi } from '../scripts/loglig-sync/api-draws.mjs';
 
 const side = (id: number, name: string) => ({ players: [{ id, name, club: null, country: null, seed: null }], seed: null, isBye: false, placeholder: null, from: null });
 const tbd = { players: [], seed: null, isBye: false, placeholder: 'Winner', from: null };
@@ -31,5 +31,32 @@ describe('categoryFromApi (the public tournament API as a category document)', (
   });
   it('is null when nothing is on the draw yet', () => {
     expect(categoryFromApi({ id: 9, name: 'בנים 14', type: 'singles' }, { groups: [], draw: [] }, [], [])).toBeNull();
+  });
+});
+
+describe('doubles from the API', () => {
+  const pair = (id: number, a: string, b: string) => ({ players: [{ id, name: a, club: null, country: null, seed: null }, { id: id + 1, name: b + ' ', club: null, country: null, seed: null }], seed: null, isBye: false, placeholder: null, from: null });
+  const bye = { players: [], seed: null, isBye: true, placeholder: null, from: null };
+  // semifinals at draw positions 1 and 0 (listed the other way round), the second one a pair against a bye
+  const nodes = [
+    node(3, 'F', 0, 1, 2, tbd, tbd, 'scheduled'),
+    node(2, 'SF', 1, null, null, pair(1, 'אבי', 'בני'), bye, 'scheduled'),
+    node(1, 'SF', 0, null, null, pair(10, 'גל', 'דן'), pair(20, 'הדר', 'ויקי'), 'final', { winner: 'B', score: { sets: [[6, 2], [6, 3]], tiebreaks: [null, null], retired: false } }),
+    node(4, 'P34', 0, 1, 2, tbd, tbd, 'scheduled'),
+  ];
+  it('builds the bracket tree: leaves in draw order, the winner (or the pair that had a bye) on each node, third place marked', () => {
+    expect(bracketOf([{ kind: 'main', nodes }])).toEqual({
+      n: '', t: true, c: [
+        { n: 'הדר / ויקי', c: [{ n: 'גל / דן', c: [] }, { n: 'הדר / ויקי', c: [] }] },
+        { n: 'אבי / בני', c: [{ n: 'אבי / בני', c: [] }, { n: '', c: [] }] },
+      ],
+    });
+  });
+  it('makes a doubles category: pairs as "A / B", names trimmed', () => {
+    const doc = categoryFromApi({ id: 5, name: 'בנים 10', type: 'doubles' }, { groups: [], draw: [{ name: 'x', kind: 'main', nodes }] }, [], [])!;
+    expect(doc.matches[0].a.name).toBe('גל / דן');
+    expect(doc.matches[0].b.name).toBe('הדר / ויקי');
+    expect(doc.format).toBeUndefined();
+    expect((doc as { bracket?: { t?: boolean } }).bracket?.t).toBe(true);
   });
 });
