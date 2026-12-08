@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { schema } from '@/db';
 import { buildSenders, flushNotifications } from '@/lib/senders';
+import { alertMessage } from './match-alerts';
 import { dispatchQueued, notifyPlayer, type Sender } from './notifications';
 
 type Env = Record<string, string | undefined>;
@@ -11,13 +12,13 @@ type Env = Record<string, string | undefined>;
  * whether email is configured, and the latest match alerts. Counts only, no names or addresses. With `send`, queues a test message to those people and delivers it,
  * and reports what happened to each channel (call it first without `send`: the linked people may not be the one testing).
  */
-export async function alertCheck(db: Db, input: { player: string; send?: boolean; retry?: boolean }, env: Env = process.env) {
+export async function alertCheck(db: Db, input: { player: string; send?: boolean; retry?: boolean; simulate?: boolean }, env: Env = process.env) {
   const wanted = input.player.replace(/\s+/g, ' ').trim();
   const found = await db.select({ id: schema.players.id, accountId: schema.players.accountId, first: schema.players.firstName, last: schema.players.lastName })
     .from(schema.players).where(sql`${schema.players.id} = ${wanted} or trim(regexp_replace(${schema.players.firstName} || ' ' || ${schema.players.lastName}, '\\s+', ' ', 'g')) = ${wanted}`).limit(5);
   const out = {
     configured: { push: true, email: !!(env.RESEND_API_KEY && env.EMAIL_FROM), sms: !!(env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM) },
-    players: [] as unknown[], test: [] as unknown[], retry: null as null | { sent: number; failed: number; errors: string[] },
+    players: [] as unknown[], test: [] as unknown[], simulated: null as null | { title: string; body: string; recipients: number }, retry: null as null | { sent: number; failed: number; errors: string[] },
   };
   // deliver what is queued now (what the daily run would do) and say why a channel fails: the first words of each error, never an address
   if (input.retry) {
@@ -43,6 +44,16 @@ export async function alertCheck(db: Db, input: { player: string; send?: boolean
       });
     }
     out.players.push({ linkedAccount: !!p.accountId, guardians: guardians.length, people });
+    // a simulated "match scheduled for tomorrow" alert, worded by the real alert code and put in the in-app inbox only (no email, no push to others)
+    if (input.simulate && userIds.length) {
+      const now = new Date();
+      const start = new Date(now.getTime() + 24 * 3600e3);
+      start.setUTCHours(7, 30, 0, 0); // 09:30 Israel time tomorrow (winter)
+      const msg = alertMessage('אליפות ארצית חנוכה 2026 (הדמיה)', [{ playerId: p.id, playerName: p.first, opponent: 'יריב לדוגמה', kind: 'new', start: start.toISOString(), court: '3' }], now);
+      await db.insert(schema.notifications).values(userIds.map((userId) => ({ userId, channel: 'PUSH' as const, kind: msg.kind, title: `${msg.title} (הדמיה)`, body: msg.body })));
+      await flushNotifications(db);
+      out.simulated = { title: msg.title, body: msg.body, recipients: userIds.length };
+    }
     if (input.send && userIds.length) {
       await notifyPlayer(db, p.id, 'match.test', 'בדיקת התראה', `בדיקת התראות של ההתאמה לשחקן ${p.first} ${p.last}: אם קיבלת את זה, ההתראות על משחקים יגיעו.`);
       await flushNotifications(db);

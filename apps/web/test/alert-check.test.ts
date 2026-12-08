@@ -18,5 +18,11 @@ describe('alertCheck', () => {
     const sent = await alertCheck(db, { player: name, send: true }, {});
     expect(sent.test.length).toBeGreaterThan(0);
     expect(await alertCheck(db, { player: 'מישהו שלא קיים' }, {})).toMatchObject({ players: [] });
+    const sim = await alertCheck(db, { player: name, simulate: true }, {});
+    expect(sim.simulated).toMatchObject({ title: 'שובץ משחק', recipients: 1 });
+    expect(sim.simulated!.body).toContain('(הדמיה)');
+    const inbox = (await db.select().from(schema.notifications)).filter((n) => n.kind === 'match.scheduled');
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ channel: 'PUSH', title: 'שובץ משחק (הדמיה)' });
   });
 });
