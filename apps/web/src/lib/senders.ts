@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { schema } from '@/db';
 import { dispatchQueued, type Sender } from '@/services/notifications';
+import { WEBPUSH_PREFIX, makeWebPushSender, type WebPushSender } from './webpush';
 
 type Env = Record<string, string | undefined>;
 type Fetch = typeof fetch;
@@ -21,7 +22,7 @@ async function ok(res: Response, what: string) {
  * so its notifications stay queued/fail visibly instead of being silently dropped.
  *  EMAIL: Resend (RESEND_API_KEY, EMAIL_FROM)   SMS: Twilio (TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM)   PUSH: Expo push service (no key needed)
  */
-export function buildSenders(db: Db, env: Env = process.env, f: Fetch = fetch): Partial<Record<'EMAIL' | 'SMS' | 'PUSH', Sender>> {
+export function buildSenders(db: Db, env: Env = process.env, f: Fetch = fetch, webPush: WebPushSender = makeWebPushSender(db)): Partial<Record<'EMAIL' | 'SMS' | 'PUSH', Sender>> {
   const out: Partial<Record<'EMAIL' | 'SMS' | 'PUSH', Sender>> = {};
   if (env.RESEND_API_KEY && env.EMAIL_FROM) {
     out.EMAIL = async (n) => {
@@ -42,14 +43,25 @@ export function buildSenders(db: Db, env: Env = process.env, f: Fetch = fetch): 
       }), 'sms');
     };
   }
+  // PUSH: the phone app (Expo) and the browser (Web Push) devices of the person; with none the notification is only in the inbox
   out.PUSH = async (n) => {
     const toks = await db.select().from(schema.deviceTokens).where(eq(schema.deviceTokens.userId, n.userId));
     const expo = toks.filter((t) => t.token.startsWith('ExponentPushToken'));
-    if (!expo.length) return; // in-app inbox only; the notification row itself is the inbox entry
-    await ok(await f('https://exp.host/--/api/v2/push/send', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(expo.map((t) => ({ to: t.token, title: n.title, body: n.body, sound: 'default' }))),
-    }), 'push');
+    const web = toks.filter((t) => t.token.startsWith(WEBPUSH_PREFIX));
+    if (expo.length) {
+      await ok(await f('https://exp.host/--/api/v2/push/send', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(expo.map((t) => ({ to: t.token, title: n.title, body: n.body, sound: 'default' }))),
+      }), 'push');
+    }
+    let failed = 0, delivered = 0;
+    for (const t of web) {
+      try {
+        if ((await webPush(t.token, { title: n.title, body: n.body })) === 'gone') await db.delete(schema.deviceTokens).where(eq(schema.deviceTokens.token, t.token));
+        else delivered++;
+      } catch { failed++; }
+    }
+    if (failed && !delivered && !expo.length) throw new Error('web push failed'); // retried by the scheduler
   };
   return out;
 }

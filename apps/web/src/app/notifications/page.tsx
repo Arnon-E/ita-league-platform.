@@ -3,6 +3,7 @@ import { requireActor } from '@/lib/session';
 import { db } from '@/db';
 import { inboxList, markAllRead } from '@/services/notifications';
 import { tr } from '@/lib/i18n';
+import { PushSetup } from '@/components/PushSetup';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,19 @@ export default async function Notifications() {
     <Shell nav="me">
       <h1>{t('התראות')}</h1>
       <p className="muted">{unread ? `${unread} ${t('חדשות')}` : t('אין התראות חדשות')}</p>
+      <PushSetup labels={{
+        title: t('התראה קופצת במכשיר'),
+        explain: t('קבל התראה למכשיר הזה כשמשחק משובץ או משתנה (גם כשהאתר סגור).'),
+        enable: t('הפעל התראות במכשיר זה'),
+        on: t('התראות פעילות במכשיר זה.'),
+        off: t('כבה במכשיר זה'),
+        test: t('שלח התראת בדיקה'),
+        sent: t('נשלחה התראת בדיקה: אמורה להופיע תוך שניות.'),
+        failed: t('שגיאה'),
+        denied: t('ההתראות חסומות בדפדפן. יש לאפשר אותן בהגדרות האתר (סמל המנעול ליד הכתובת).'),
+        ios: t('באייפון יש להוסיף את האתר למסך הבית (שיתוף ← הוסף למסך הבית) ולפתוח אותו משם כדי לקבל התראות.'),
+        unsupported: t('הדפדפן הזה לא תומך בהתראות. אפשר להשתמש בכרום באנדרואיד.'),
+      }} />
       <div className="grid">
         {items.length ? items.map((n) => {
           const [first, ...rest] = n.body.split('\n');
