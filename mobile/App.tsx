@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import * as api from './src/api';
 import { More } from './src/More';
 import { MyHome } from './src/MyHome';
+import { NotificationsScreen } from './src/Notifications';
 import { FoldHeader } from './src/Fold';
 import { Bracket, DoublesBracket } from './src/Bracket';
 import { MatchCard, courtText, matchWhen, whenOf } from './src/MatchCard';
@@ -31,7 +32,7 @@ I18nManager.allowRTL(false);
 I18nManager.forceRTL(false);
 
 
-type Tab = 't' | 'live' | 'rank' | 'players' | 'search' | 'more' | 'me';
+type Tab = 't' | 'live' | 'rank' | 'players' | 'search' | 'more' | 'me' | 'notif';
 /** Opens a tab, one of the sections under "more" (clubs, leagues, ...), or the search with a term. */
 type Go = (t: Tab, extra?: string) => void;
 // the website's dock; everything else is in the menu (hamburger) and the account behind the avatar, as on the site
@@ -117,6 +118,15 @@ function Home({ authed, setAuthed, onLang }: { authed: boolean; setAuthed: (v: b
   // sessions started before the name was stored: fetch it once so the header can show who is signed in
   useEffect(() => { if (authed && !api.currentUserName()) api.me().then((m) => api.rememberUserName(m.name)).then(() => bump((n) => n + 1)).catch(() => {}); }, [authed]);
   useEffect(() => { if (authed) registerPush(); }, [authed]);
+  // the number on the bell: asked when the app opens, when the tab changes and every two minutes while it is open (a small indexed count on the server)
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (!authed) { setUnread(0); return; }
+    const ask = () => api.notifications().then((r) => setUnread(r.unread)).catch(() => {});
+    if (tab !== 'notif') ask();
+    const timer = setInterval(() => { if (tab !== 'notif') ask(); }, 120000);
+    return () => clearInterval(timer);
+  }, [authed, tab]);
   useEffect(() => { api.setAuthLostHandler(() => setAuthed(false)); return () => api.setAuthLostHandler(null); }, [setAuthed]);
   return (
     <NavCtx.Provider value={nav}>
@@ -125,6 +135,7 @@ function Home({ authed, setAuthed, onLang }: { authed: boolean; setAuthed: (v: b
       <View style={s.topbar}>
         <Pressable style={s.brandRow} onPress={() => go('t')} accessibilityLabel="ITA"><BallMark size={30} /><Text style={s.brand}>ITA</Text></Pressable>
         <View style={s.topEnd}>
+          {authed && <Pressable style={s.bell} onPress={() => go('notif')} accessibilityLabel={unread ? `${tr('התראות')}: ${unread}` : tr('התראות')}><Icon name="bell" size={22} color={T.text} />{unread > 0 && <View style={s.badge}><Text style={s.badgeT}>{unread > 9 ? '9+' : unread}</Text></View>}</Pressable>}
           {authed && !!api.currentUserName()
             ? <Pressable style={s.topAv} onPress={() => go('me')} accessibilityLabel={tr('פרטים אישיים')}><Text style={s.topAvT}>{initialsOf(api.currentUserName()!)}</Text></Pressable>
             : <Pressable style={s.topLogin} onPress={() => go('me')}><Text style={s.topLoginT}>{tr('כניסה')}</Text></Pressable>}
@@ -145,6 +156,7 @@ function Home({ authed, setAuthed, onLang }: { authed: boolean; setAuthed: (v: b
           : tab === 'players' ? <Players />
           : tab === 'search' ? <Search key={extra.n} initial={extra.v ?? ''} onOpen={setOpen} />
           : tab === 'more' ? <More key={extra.n} initial={extra.v} />
+          : tab === 'notif' ? <NotificationsScreen onSeen={() => setUnread(0)} />
           : authed ? (who === 'ask' ? <Welcome onPick={(w) => { if (w === 'follow') { setWho(null); setTab('rank'); } else setWho(w); }} onSkip={() => { setWho(null); setTab('t'); }} /> : <MyArea onOpenTournament={(id) => setOpen(id)} preset={who} onLogoutAll={() => { setWho(null); setAuthed(false); }} onLogout={() => api.logout().then(() => { setWho(null); setAuthed(false); })} />) : <Login onDone={(signedUp) => { setAuthed(true); if (signedUp) setWho('ask'); }} />}
       </View>
       {menu && <>
@@ -1238,6 +1250,9 @@ const s = StyleSheet.create({
   langBtn: { minWidth: 44, height: 40, paddingHorizontal: 10, borderRadius: 20, borderWidth: 1, borderColor: T.line2, alignItems: 'center', justifyContent: 'center' }, langBtnT: { color: T.text, fontWeight: '700', fontSize: 15 },
   langRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
   topEnd: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  bell: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 2, right: 0, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: '#FF6A3D', alignItems: 'center', justifyContent: 'center' },
+  badgeT: { color: '#fff', fontSize: 11, fontWeight: '800' },
   burger: { width: 40, height: 40, borderRadius: 20, backgroundColor: T.bg, borderWidth: 1, borderColor: T.line, alignItems: 'center', justifyContent: 'center' },
   scrim: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(12,18,16,0.35)' },
   menu: { position: 'absolute', top: 64, left: 12, right: 12, backgroundColor: T.surface, borderRadius: 24, borderWidth: 1, borderColor: T.line, paddingVertical: 8, elevation: 12, shadowColor: '#0C1210', shadowOpacity: 0.25, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },

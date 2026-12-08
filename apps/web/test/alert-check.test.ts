@@ -26,3 +26,16 @@ describe('alertCheck', () => {
     expect(inbox[0]).toMatchObject({ channel: 'PUSH', title: 'שובץ משחק (הדמיה)' });
   });
 });
+
+describe('notification unread count', () => {
+  it('counts the alerts not opened yet and marks them read', async () => {
+    const { unreadCount, markAllRead, inboxList } = await import('@/services/notifications');
+    const owner = (await mkUser('PLAYER', 'unread@example.com')).user;
+    await db.insert(schema.notifications).values([{ userId: owner.id, channel: 'PUSH', kind: 'match.scheduled', title: 'שובץ משחק', body: 'x' }, { userId: owner.id, channel: 'EMAIL', kind: 'match.scheduled', title: 'שובץ משחק', body: 'x' }]);
+    expect(await unreadCount(db, owner.id)).toBe(1); // the email copy is not an inbox item
+    expect((await inboxList(db, owner.id))[0]).toMatchObject({ title: 'שובץ משחק', read: false });
+    await markAllRead(db, owner.id);
+    expect(await unreadCount(db, owner.id)).toBe(0);
+    expect((await inboxList(db, owner.id))[0]).toMatchObject({ read: true });
+  });
+});

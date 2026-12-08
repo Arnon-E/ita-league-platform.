@@ -8,12 +8,14 @@ import { setLangAction } from '@/app/actions7';
 import { getLang, tr } from '@/lib/i18n';
 import { NavMenu } from './NavMenu';
 import { BallMark } from './Brand';
+import { unreadCount } from '@/services/notifications';
 
 export async function Shell({ children, nav }: { children: ReactNode; nav?: string }) {
   const t = await tr();
   const lang = await getLang();
   const actor = await getActor();
   const [u] = actor ? await db.select().from(schema.users).where(eq(schema.users.id, actor.id)) : [];
+  const unread = actor ? await unreadCount(db, actor.id).catch(() => 0) : 0;
   const l = (href: string, label: string, key: string) => <Link href={href} className={nav === key ? 'on' : ''}>{t(label)}</Link>;
   return (
     <>
@@ -28,6 +30,11 @@ export async function Shell({ children, nav }: { children: ReactNode; nav?: stri
             {!actor && <><Link href="/login" className="only-m">{t('כניסה')}</Link><Link href="/register" className="only-m reg">{t('הצטרפות')}</Link></>}
           </div>
         </NavMenu>
+        {actor && (
+          <Link href="/notifications" className="bell" aria-label={unread ? `${t('התראות')}: ${unread}` : t('התראות')}>
+            <Ico d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8zM13.7 20a2 2 0 01-3.4 0" />{unread > 0 && <span className="badge">{unread > 9 ? '9+' : unread}</span>}
+          </Link>
+        )}
         {actor && (
           <details className="adm acct bar">
             <summary aria-label={u?.name ?? t('החשבון שלי')}><span className="av" aria-hidden>{(u?.name ?? '?').trim().split(/\s+/).map((w) => w.charAt(0)).slice(0, 2).join('').toUpperCase()}</span><span className="uname">{u?.name}</span></summary>

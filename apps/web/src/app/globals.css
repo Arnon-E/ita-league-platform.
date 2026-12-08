@@ -643,3 +643,11 @@ html[dir=rtl] .pside{align-items:flex-start}
 .pod .pph{width:56px;height:56px;border-radius:50%;object-fit:cover;border:3px solid var(--surface);margin-bottom:auto;background:var(--surface2);flex:none}
 .pod.p1 .pph{width:84px;height:84px;border-color:var(--ink)}
 @media(max-width:720px){.pod .pph{width:44px;height:44px;border-width:2px}.pod.p1 .pph{width:60px;height:60px}}
+
+/* notifications: the bell in the header and the notifications screen */
+header.top a.bell{position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;color:var(--text)}
+header.top a.bell .badge{position:absolute;top:2px;inset-inline-end:2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--clay);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.notif{display:grid;gap:6px}
+.notif[data-new="true"]{border-color:var(--blue2);box-shadow:0 0 0 2px color-mix(in srgb,var(--blue2) 22%,transparent)}
+.notif-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.notif-when{margin-inline-start:auto;font-size:13px}

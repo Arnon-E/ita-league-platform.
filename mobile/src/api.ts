@@ -234,3 +234,8 @@ export const sectionOfBirthYear = (birthYear: number, now = new Date()): Section
   const age = now.getFullYear() - birthYear;
   return age <= 18 ? 'YOUTH' : age < 30 ? 'ADULTS' : 'MASTERS';
 };
+
+/** The person's notifications (a match scheduled or moved, an opponent known) and how many are unread. */
+export type NotificationItem = { id: string; kind: string; title: string; body: string; at: string; read: boolean };
+export const notifications = () => call<{ unread: number; items: NotificationItem[] }>('/me/notifications');
+export const markNotificationsRead = () => call('/me/notifications', { method: 'POST' });

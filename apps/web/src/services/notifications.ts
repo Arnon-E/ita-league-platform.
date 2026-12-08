@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { schema } from '@/db';
 
@@ -61,6 +61,26 @@ export async function setPref(db: Db, userId: string, channel: Channel, kind: st
 /** What the person sees as their notifications. A child's registration request is shown as a card with its own buttons while it is open, so its (push/email) notice is not repeated here once answered. */
 export async function inbox(db: Db, userId: string) {
   return db.select().from(notifications).where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), ne(notifications.kind, 'ENTRY_SUGGESTION'))).orderBy(notifications.createdAt);
+}
+
+/** What the notifications screen shows: the newest first, each with whether it has been read. */
+export async function inboxList(db: Db, userId: string, limit = 50) {
+  const rows = await db.select().from(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), ne(notifications.kind, 'ENTRY_SUGGESTION')))
+    .orderBy(desc(notifications.createdAt)).limit(limit);
+  return rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, at: n.createdAt, read: !!n.readAt }));
+}
+
+/** How many notifications the person has not opened yet (the number on the bell). One small indexed count. */
+export async function unreadCount(db: Db, userId: string) {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), ne(notifications.kind, 'ENTRY_SUGGESTION'), isNull(notifications.readAt)));
+  return r?.n ?? 0;
+}
+
+export async function markAllRead(db: Db, userId: string) {
+  await db.update(notifications).set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), isNull(notifications.readAt)));
 }
 
 export { inArray };

@@ -41,6 +41,7 @@ export const ICONS = {
   club: 'M3 20V9l9-5 9 5v11M3 20h18M9 20v-6h6v6',
   stats: 'M4 19V5M4 19h16M8 15l4-4 3 3 5-6',
   info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.5v.5',
+  bell: 'M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8zM13.7 20a2 2 0 01-3.4 0',
 } as const;
 
 export function Icon({ name, color, size = 22 }: { name: keyof typeof ICONS; color: string; size?: number }) {
