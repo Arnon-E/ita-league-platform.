@@ -44,7 +44,9 @@ function setsOf(score) {
  */
 export function resultKind(n) {
   const code = n.statusCode;
-  if (code === 'final' || code === 'retired' || code === 'walkover') return code;
+  // a "final" with neither a score nor a winner is Loglig marking a match done too early (seen on a match scheduled for the next day): not decided
+  if (code === 'final') return n.score?.sets?.length || n.winner === 'A' || n.winner === 'B' ? code : null;
+  if (code === 'retired' || code === 'walkover') return code;
   if ((code === 'disqualified' || code === 'not_played') && (n.winner === 'A' || n.winner === 'B')) return n.score?.sets?.length ? 'retired' : 'walkover';
   return null;
 }

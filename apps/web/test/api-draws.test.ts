@@ -67,6 +67,7 @@ describe('resultKind (how the API says a match ended)', () => {
     expect(resultKind({ statusCode: 'retired' })).toBe('retired');
     expect(resultKind({ statusCode: 'walkover' })).toBe('walkover');
     expect(resultKind({ statusCode: 'scheduled' })).toBeNull();
+    expect(resultKind({ statusCode: 'final', winner: null, score: null })).toBeNull(); // marked done by Loglig with no score and no winner
   });
   it('takes a disqualification or a scratched match with a named winner as a retirement (score) or a walkover (no score)', () => {
     expect(resultKind({ statusCode: 'disqualified', winner: 'B', score: { sets: [[5, 7]] } })).toBe('retired');
