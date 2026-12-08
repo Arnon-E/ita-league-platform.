@@ -95,9 +95,27 @@ export function categoryFromApi(cat, detail, played, planned) {
   const groupMatches = new Map();
   for (const m of played) if (m.stage === 'group' && single(m)) groupMatches.set(pairKey(m.catId, 'G', m.sideA, m.sideB), m);
   for (const s of planned) if (s.catId === cat.id && s.roundCode === 'GROUP' && single(s)) { const k = pairKey(s.catId, 'G', s.sideA, s.sideB); if (!groupMatches.has(k)) groupMatches.set(k, s); }
+  const groupSrc = [];
   for (const m of groupMatches.values()) {
     const group = m.group ?? groupOf.get(m.sideA.players[0].id) ?? 'בית 1';
-    matches.push(matchDoc(m, when.get(pairKey(m.catId ?? cat.id, `GROUP:${m.group ?? ''}`, m.sideA, m.sideB)) ?? { day: m.day, time: m.time, court: m.court?.name ?? m.court }, { stage: 'GROUP', group, round: 1, place: 1, order: matches.length }));
+    const doc = matchDoc(m, when.get(pairKey(m.catId ?? cat.id, `GROUP:${m.group ?? ''}`, m.sideA, m.sideB)) ?? { day: m.day, time: m.time, court: m.court?.name ?? m.court }, { stage: 'GROUP', group, round: 1, place: 1, order: matches.length });
+    matches.push(doc);
+    groupSrc.push([doc, m]);
+  }
+  // A group match that was not played out (a walkover, a retirement): the API names no winner for group matches. The group table says how many matches each player
+  // won, so whoever has a win in the table that no played match accounts for won it. Left undecided when the table cannot tell the two sides apart.
+  const owed = new Map();
+  for (const g of detail.groups ?? []) for (const st of g.standings ?? []) if (ids(st)) owed.set(ids(st), st.won ?? 0);
+  for (const [doc, m] of groupSrc) {
+    if (!doc.done || doc.walkover || doc.retired) continue;
+    const w = doc.sets.filter((s) => s.a > s.b).length, l = doc.sets.filter((s) => s.b > s.a).length;
+    const key = ids(w > l ? m.sideA : m.sideB);
+    if (w !== l) owed.set(key, (owed.get(key) ?? 0) - 1);
+  }
+  for (const [doc, m] of groupSrc) {
+    if (!doc.done || doc.winner || !(doc.walkover || doc.retired)) continue;
+    const a = owed.get(ids(m.sideA)) ?? 0, b = owed.get(ids(m.sideB)) ?? 0;
+    if (a > 0 && b <= 0) { doc.winner = 'a'; owed.set(ids(m.sideA), a - 1); } else if (b > 0 && a <= 0) { doc.winner = 'b'; owed.set(ids(m.sideB), b - 1); }
   }
 
   // knockout: the draw tree; a node is a match once both its players are known

@@ -77,3 +77,22 @@ describe('resultKind (how the API says a match ended)', () => {
     expect(resultKind({ statusCode: 'disqualified', winner: null, score: null })).toBeNull();
   });
 });
+
+describe('group walkovers (the API names no winner there)', () => {
+  const gm = (a: ReturnType<typeof side>, b: ReturnType<typeof side>, statusCode: string, score: unknown) => ({ catId: 7, stage: 'group', roundCode: 'GROUP', group: 'בית 1', day: '2026-12-05', time: '10:00', court: null, statusCode, sideA: a, sideB: b, score, winner: null });
+  const A = side(1, 'אבי א'), B = side(2, 'בני ב'), C = side(3, 'גיל ג');
+  const standing = (p: ReturnType<typeof side>, won: number) => ({ players: p.players, played: 2, won, lost: 2 - won });
+  const detail = { draw: [], groups: [{ name: 'בית 1', standings: [standing(A, 2), standing(B, 1), standing(C, 0)] }] };
+  const sets = { sets: [[6, 2], [6, 3]], tiebreaks: [null, null], retired: false };
+  it('gives the walkover to the player whose table wins the played matches do not explain', () => {
+    const doc = categoryFromApi({ id: 7, name: 'בנים 12', type: 'singles' }, detail, [gm(A, B, 'final', sets), gm(C, A, 'walkover', null), gm(B, C, 'walkover', null)], [])!;
+    const byPair = (x: string, y: string) => doc.matches.find((m: { a: { name: string }; b: { name: string } }) => m.a.name === x && m.b.name === y);
+    expect(byPair('גיל ג', 'אבי א')).toMatchObject({ walkover: true, winner: 'b' }); // Avi has two table wins, one explained by his played win
+    expect(byPair('בני ב', 'גיל ג')).toMatchObject({ walkover: true, winner: 'a' });
+  });
+  it('leaves it undecided when the table cannot tell the two sides apart', () => {
+    const flat = { draw: [], groups: [{ name: 'בית 1', standings: [standing(A, 1), standing(B, 1)] }] };
+    const doc = categoryFromApi({ id: 7, name: 'בנים 12', type: 'singles' }, flat, [gm(A, B, 'walkover', null)], [])!;
+    expect(doc.matches[0].winner).toBeUndefined();
+  });
+});
