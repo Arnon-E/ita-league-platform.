@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { schema } from '@/db';
-import { flushNotifications } from '@/lib/senders';
-import { notifyPlayer } from './notifications';
+import { buildSenders, flushNotifications } from '@/lib/senders';
+import { dispatchQueued, notifyPlayer, type Sender } from './notifications';
 
 type Env = Record<string, string | undefined>;
 
@@ -11,14 +11,21 @@ type Env = Record<string, string | undefined>;
  * whether email is configured, and the latest match alerts. Counts only, no names or addresses. With `send`, queues a test message to those people and delivers it,
  * and reports what happened to each channel (call it first without `send`: the linked people may not be the one testing).
  */
-export async function alertCheck(db: Db, input: { player: string; send?: boolean }, env: Env = process.env) {
+export async function alertCheck(db: Db, input: { player: string; send?: boolean; retry?: boolean }, env: Env = process.env) {
   const wanted = input.player.replace(/\s+/g, ' ').trim();
   const found = await db.select({ id: schema.players.id, accountId: schema.players.accountId, first: schema.players.firstName, last: schema.players.lastName })
     .from(schema.players).where(sql`${schema.players.id} = ${wanted} or trim(regexp_replace(${schema.players.firstName} || ' ' || ${schema.players.lastName}, '\\s+', ' ', 'g')) = ${wanted}`).limit(5);
   const out = {
     configured: { push: true, email: !!(env.RESEND_API_KEY && env.EMAIL_FROM), sms: !!(env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM) },
-    players: [] as unknown[], test: [] as unknown[],
+    players: [] as unknown[], test: [] as unknown[], retry: null as null | { sent: number; failed: number; errors: string[] },
   };
+  // deliver what is queued now (what the daily run would do) and say why a channel fails: the first words of each error, never an address
+  if (input.retry) {
+    const errors = new Set<string>();
+    const wrap = (f: Sender): Sender => async (n) => { try { await f(n); } catch (e) { errors.add(`${n.channel}: ${String((e as Error).message).replace(/[\w.+-]+@[\w.-]+/g, '<address>').slice(0, 200)}`); throw e; } };
+    const senders = Object.fromEntries(Object.entries(buildSenders(db)).map(([k, f]) => [k, wrap(f)]));
+    out.retry = { ...(await dispatchQueued(db, senders)), errors: [...errors] };
+  }
   for (const p of found) {
     const guardians = await db.select({ userId: schema.guardians.userId }).from(schema.guardians).where(eq(schema.guardians.playerId, p.id));
     const userIds = [...new Set([...(p.accountId ? [p.accountId] : []), ...guardians.map((g) => g.userId)])];
