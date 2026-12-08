@@ -32,6 +32,9 @@ export async function notifyPlayer(db: Db, playerId: string, kind: string, title
 
 export type Sender = (n: typeof notifications.$inferSelect) => Promise<void>;
 
+/** Thrown by a sender when this notification cannot be delivered and retrying will not help (an email address the provider is not allowed to send to yet): it is marked SKIPPED, not retried. */
+export class SkipNotification extends Error {}
+
 /** Sends queued notifications; failures are retried up to maxAttempts, then marked FAILED. */
 export async function dispatchQueued(db: Db, senders: Partial<Record<Channel, Sender>>, maxAttempts = 3, limit = 100) {
   const rows = await db.select().from(notifications).where(and(eq(notifications.status, 'QUEUED'), lt(notifications.attempts, maxAttempts))).limit(limit);
@@ -43,7 +46,8 @@ export async function dispatchQueued(db: Db, senders: Partial<Record<Channel, Se
       await send(n);
       await db.update(notifications).set({ status: 'SENT', attempts: n.attempts + 1 }).where(eq(notifications.id, n.id));
       sent++;
-    } catch {
+    } catch (e) {
+      if (e instanceof SkipNotification) { await db.update(notifications).set({ status: 'SKIPPED', attempts: n.attempts + 1 }).where(eq(notifications.id, n.id)); continue; }
       const attempts = n.attempts + 1;
       await db.update(notifications).set({ attempts, status: attempts >= maxAttempts ? 'FAILED' : 'QUEUED' }).where(eq(notifications.id, n.id));
       failed++;

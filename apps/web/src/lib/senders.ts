@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { schema } from '@/db';
-import { dispatchQueued, type Sender } from '@/services/notifications';
+import { SkipNotification, dispatchQueued, type Sender } from '@/services/notifications';
 import { WEBPUSH_PREFIX, makeWebPushSender, type WebPushSender } from './webpush';
 
 type Env = Record<string, string | undefined>;
@@ -14,7 +14,12 @@ async function userOf(db: Db, id: string) {
 }
 
 async function ok(res: Response, what: string) {
-  if (!res.ok) throw new Error(`${what} failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    const text = (await res.text()).slice(0, 200);
+    // Resend before a domain is verified only delivers to the account owner's own address: for anyone else there is nothing to retry
+    if (what === 'email' && res.status === 403 && /testing emails|verify a domain/i.test(text)) throw new SkipNotification(`${what} not allowed: ${text}`);
+    throw new Error(`${what} failed: ${res.status} ${text}`);
+  }
 }
 
 /**

@@ -12,7 +12,7 @@ type Env = Record<string, string | undefined>;
  * whether email is configured, and the latest match alerts. Counts only, no names or addresses. With `send`, queues a test message to those people and delivers it,
  * and reports what happened to each channel (call it first without `send`: the linked people may not be the one testing).
  */
-export async function alertCheck(db: Db, input: { player: string; send?: boolean; retry?: boolean; simulate?: boolean }, env: Env = process.env) {
+export async function alertCheck(db: Db, input: { player: string; send?: boolean; retry?: boolean; simulate?: boolean; email?: string }, env: Env = process.env) {
   const wanted = input.player.replace(/\s+/g, ' ').trim();
   const found = await db.select({ id: schema.players.id, accountId: schema.players.accountId, first: schema.players.firstName, last: schema.players.lastName })
     .from(schema.players).where(sql`${schema.players.id} = ${wanted} or trim(regexp_replace(${schema.players.firstName} || ' ' || ${schema.players.lastName}, '\\s+', ' ', 'g')) = ${wanted}`).limit(5);
@@ -39,7 +39,7 @@ export async function alertCheck(db: Db, input: { player: string; send?: boolean
       const recent = await db.select({ kind: schema.notifications.kind, channel: schema.notifications.channel, status: schema.notifications.status, at: schema.notifications.createdAt })
         .from(schema.notifications).where(and(eq(schema.notifications.userId, u), like(schema.notifications.kind, 'match.%'))).orderBy(desc(schema.notifications.createdAt)).limit(5);
       people.push({
-        role: u === p.accountId ? 'account' : 'guardian', hasEmail: !!user?.email, expoDevices: tokens.filter((t) => t.token.startsWith('ExponentPushToken')).length, otherDevices: tokens.filter((t) => !t.token.startsWith('ExponentPushToken')).length,
+        role: u === p.accountId ? 'account' : 'guardian', hasEmail: !!user?.email, ...(input.email ? { emailIsThat: user?.email?.toLowerCase() === input.email.toLowerCase() } : {}), expoDevices: tokens.filter((t) => t.token.startsWith('ExponentPushToken')).length, otherDevices: tokens.filter((t) => !t.token.startsWith('ExponentPushToken')).length,
         recentMatchAlerts: recent,
       });
     }
