@@ -14,7 +14,7 @@ type Env = Record<string, string | undefined>;
 export async function alertCheck(db: Db, input: { player: string; send?: boolean }, env: Env = process.env) {
   const wanted = input.player.replace(/\s+/g, ' ').trim();
   const found = await db.select({ id: schema.players.id, accountId: schema.players.accountId, first: schema.players.firstName, last: schema.players.lastName })
-    .from(schema.players).where(sql`regexp_replace(${schema.players.firstName} || ' ' || ${schema.players.lastName}, '\\s+', ' ', 'g') = ${wanted}`).limit(5);
+    .from(schema.players).where(sql`${schema.players.id} = ${wanted} or trim(regexp_replace(${schema.players.firstName} || ' ' || ${schema.players.lastName}, '\\s+', ' ', 'g')) = ${wanted}`).limit(5);
   const out = {
     configured: { push: true, email: !!(env.RESEND_API_KEY && env.EMAIL_FROM), sms: !!(env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM) },
     players: [] as unknown[], test: [] as unknown[],
