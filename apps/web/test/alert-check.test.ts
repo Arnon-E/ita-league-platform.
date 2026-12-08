@@ -1,0 +1,22 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { db, schema } from '@/db';
+import { mkPlayer, mkUser, resetDb } from './helpers';
+import { alertCheck } from '@/services/alert-check';
+
+beforeAll(resetDb);
+
+describe('alertCheck', () => {
+  it('reports the people linked to a player, their devices and whether email is configured, and can send a test', async () => {
+    const owner = (await mkUser('PLAYER', 'p@example.com')).user;
+    const p = await mkPlayer('דניאל', { accountId: owner.id });
+    await db.insert(schema.deviceTokens).values({ userId: owner.id, token: 'ExponentPushToken[abc]', platform: 'android' });
+    const name = `${p.firstName} ${p.lastName}`;
+    const r = await alertCheck(db, { player: name }, {});
+    expect(r.configured).toEqual({ push: true, email: false, sms: false });
+    expect(r.players).toMatchObject([{ linkedAccount: true, guardians: 0, people: [{ role: 'account', hasEmail: true, expoDevices: 1, otherDevices: 0 }] }]);
+    expect(r.test).toEqual([]);
+    const sent = await alertCheck(db, { player: name, send: true }, {});
+    expect(sent.test.length).toBeGreaterThan(0);
+    expect(await alertCheck(db, { player: 'מישהו שלא קיים' }, {})).toMatchObject({ players: [] });
+  });
+});

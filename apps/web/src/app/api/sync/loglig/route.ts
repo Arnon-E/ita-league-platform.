@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { mergeClubs } from '@/services/clubs';
 import { devSeed, devStats, devWipe } from '@/services/devtools';
 import { db } from '@/db';
+import { alertCheck } from '@/services/alert-check';
 import { addResultOverride, dedupeMirror, importCalendar, importCompetition, importLiveGames, validateLiveGames, removeLatinPlayers, removePairPlayers, removeTournament, validateCalendarImport, validateCompetitionImport } from '@/services/loglig-competitions';
 import { importClubs, importSiteInfo, validateClubsImport, validateSiteInfoImport } from '@/services/loglig-app';
 import { importAbroad, importAbroadAcceptance, importAbroadResults, validateAbroadAcceptance, validateAbroadImport, validateAbroadResults } from '@/services/abroad';
@@ -39,6 +40,7 @@ export async function POST(req: Request) {
     if (body?.kind === 'override') return Response.json(await addResultOverride(db, body));
     if (body?.kind === 'remove-tournament' && typeof body.name === 'string' && body.name.trim()) return Response.json(await removeTournament(db, body.name.trim()));
     if (body?.kind === 'live-games') return Response.json(await importLiveGames(db, validateLiveGames(body)));
+    if (body?.kind === 'alert-check' && typeof body.player === 'string') return Response.json(await alertCheck(db, { player: body.player, send: body.send === true }));
     if (body?.kind === 'competition') return Response.json(await importCompetition(db, validateCompetitionImport(body)));
     if (body?.kind === 'calendar') return Response.json(await importCalendar(db, validateCalendarImport(body)));
     if (body?.kind === 'abroad-acceptance') return Response.json(await importAbroadAcceptance(db, validateAbroadAcceptance(body)));
