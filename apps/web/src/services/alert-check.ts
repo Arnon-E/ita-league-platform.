@@ -21,6 +21,8 @@ export async function alertCheck(db: Db, input: { player: string; send?: boolean
   };
   // deliver what is queued now (what the daily run would do) and say why a channel fails: the first words of each error, never an address
   if (input.retry) {
+    // the match alerts of the last day that ran out of attempts get another go (the same messages, nothing new is sent)
+    await db.execute(sql`update notifications set status = 'QUEUED', attempts = 0 where status = 'FAILED' and kind like 'match.%' and created_at > now() - interval '1 day'`);
     const errors = new Set<string>();
     const wrap = (f: Sender): Sender => async (n) => { try { await f(n); } catch (e) { errors.add(`${n.channel}: ${String((e as Error).message).replace(/[\w.+-]+@[\w.-]+/g, '<address>').slice(0, 200)}`); throw e; } };
     const senders = Object.fromEntries(Object.entries(buildSenders(db)).map(([k, f]) => [k, wrap(f)]));
