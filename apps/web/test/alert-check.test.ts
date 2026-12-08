@@ -39,3 +39,26 @@ describe('notification unread count', () => {
     expect((await inboxList(db, owner.id))[0]).toMatchObject({ read: true });
   });
 });
+
+describe('notification actions', () => {
+  it('marks some as read, deletes some, and never touches another person\'s', async () => {
+    const { unreadCount, markAllRead, deleteNotifications, inboxList } = await import('@/services/notifications');
+    const me = (await mkUser('PLAYER', 'act-me@example.com')).user;
+    const other = (await mkUser('PLAYER', 'act-other@example.com')).user;
+    const mk = (userId: string, title: string) => ({ userId, channel: 'PUSH' as const, kind: 'match.scheduled', title, body: 'x' });
+    await db.insert(schema.notifications).values([mk(me.id, 'א'), mk(me.id, 'ב'), mk(me.id, 'ג'), mk(other.id, 'ד')]);
+    const mine = await inboxList(db, me.id);
+    const theirs = await inboxList(db, other.id);
+    expect(await unreadCount(db, me.id)).toBe(3);
+    await markAllRead(db, me.id, [mine[0]!.id]);
+    expect(await unreadCount(db, me.id)).toBe(2);
+    await markAllRead(db, me.id, [theirs[0]!.id]); // someone else's id: nothing happens
+    expect(await unreadCount(db, other.id)).toBe(1);
+    await deleteNotifications(db, me.id, [mine[1]!.id, theirs[0]!.id]);
+    expect((await inboxList(db, me.id)).length).toBe(2);
+    expect((await inboxList(db, other.id)).length).toBe(1);
+    await deleteNotifications(db, me.id); // all of mine
+    expect((await inboxList(db, me.id)).length).toBe(0);
+    expect((await inboxList(db, other.id)).length).toBe(1);
+  });
+});

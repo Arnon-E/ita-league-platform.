@@ -238,4 +238,6 @@ export const sectionOfBirthYear = (birthYear: number, now = new Date()): Section
 /** The person's notifications (a match scheduled or moved, an opponent known) and how many are unread. */
 export type NotificationItem = { id: string; kind: string; title: string; body: string; at: string; read: boolean };
 export const notifications = () => call<{ unread: number; items: NotificationItem[] }>('/me/notifications');
-export const markNotificationsRead = () => call('/me/notifications', { method: 'POST' });
+/** Marks the given notifications (or all) as read, or deletes them; returns the unread count that is left. */
+export const markNotificationsRead = (ids?: string[]) => call<{ unread: number }>('/me/notifications', { method: 'POST', body: JSON.stringify({ action: 'read', ids }) });
+export const deleteNotifications = (ids?: string[]) => call<{ unread: number }>('/me/notifications', { method: 'POST', body: JSON.stringify({ action: 'delete', ids }) });

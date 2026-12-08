@@ -156,7 +156,7 @@ function Home({ authed, setAuthed, onLang }: { authed: boolean; setAuthed: (v: b
           : tab === 'players' ? <Players />
           : tab === 'search' ? <Search key={extra.n} initial={extra.v ?? ''} onOpen={setOpen} />
           : tab === 'more' ? <More key={extra.n} initial={extra.v} />
-          : tab === 'notif' ? <NotificationsScreen onSeen={() => setUnread(0)} />
+          : tab === 'notif' ? <NotificationsScreen onUnread={setUnread} />
           : authed ? (who === 'ask' ? <Welcome onPick={(w) => { if (w === 'follow') { setWho(null); setTab('rank'); } else setWho(w); }} onSkip={() => { setWho(null); setTab('t'); }} /> : <MyArea onOpenTournament={(id) => setOpen(id)} preset={who} onLogoutAll={() => { setWho(null); setAuthed(false); }} onLogout={() => api.logout().then(() => { setWho(null); setAuthed(false); })} />) : <Login onDone={(signedUp) => { setAuthed(true); if (signedUp) setWho('ask'); }} />}
       </View>
       {menu && <>

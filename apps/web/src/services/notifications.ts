@@ -78,9 +78,18 @@ export async function unreadCount(db: Db, userId: string) {
   return r?.n ?? 0;
 }
 
-export async function markAllRead(db: Db, userId: string) {
+/** Marks the person's notifications as read: the given ones, or all of them. */
+export async function markAllRead(db: Db, userId: string, ids?: string[]) {
+  if (ids && !ids.length) return;
   await db.update(notifications).set({ readAt: new Date() })
-    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), isNull(notifications.readAt)));
+    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), isNull(notifications.readAt), ids ? inArray(notifications.id, ids) : undefined));
+}
+
+/** Deletes the person's notifications from the inbox: the given ones, or all of them. Only their own are touched. */
+export async function deleteNotifications(db: Db, userId: string, ids?: string[]) {
+  if (ids && !ids.length) return;
+  await db.delete(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'PUSH'), ids ? inArray(notifications.id, ids) : undefined));
 }
 
 export { inArray };

@@ -651,3 +651,5 @@ header.top a.bell .badge{position:absolute;top:2px;inset-inline-end:2px;min-widt
 .notif[data-new="true"]{border-color:var(--blue2);box-shadow:0 0 0 2px color-mix(in srgb,var(--blue2) 22%,transparent)}
 .notif-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .notif-when{margin-inline-start:auto;font-size:13px}
+.notif-all{margin-block:4px 10px;gap:8px}
+.notif-actions{gap:8px;margin-top:6px;justify-content:flex-end}
