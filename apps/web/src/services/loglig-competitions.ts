@@ -6,6 +6,8 @@ import { schema, type Db } from '@/db';
 import { ensureDefaultRuleSet } from '@/services/rules';
 import { splitName } from '@/services/loglig-rankings';
 import { PLACEHOLDER_NAME, PLACEHOLDER_SQL } from '@/lib/placeholders';
+import { flushNotifications } from '@/lib/senders';
+import { matchEvents, matchKey, sendMatchAlerts, type MatchBefore, type MatchNow } from './match-alerts';
 
 type Gender = 'MALE' | 'FEMALE' | 'OPEN';
 interface SetIn { a: number; b: number; superTb?: boolean }
@@ -168,6 +170,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
   const status = end < now ? 'FINISHED' : !drawn ? (closes && closes > now ? 'REGISTRATION_OPEN' : start <= now && /te\.tournamentsoftware\.com/.test(input.sourceUrl ?? '') ? 'IN_PROGRESS' : 'REGISTRATION_CLOSED') : start > now ? 'DRAWN' : active ? 'IN_PROGRESS' : 'FINISHED';
   const stats = { tournament: input.name, categories: 0, players: 0, newPlayers: 0, matches: 0, doubles: 0, unresolved: 0, skipped: false };
 
+  // what the players should hear about: the matches as they were before this import, and as it brought them
+  const alerts = { before: new Map<string, MatchBefore>(), after: [] as MatchNow[] };
   await (db as unknown as { transaction: <T>(f: (tx: Db) => Promise<T>) => Promise<T> }).transaction(async (tx) => {
     // venue (first listed club) and tournament
     let venueId: string | null = null;
@@ -215,6 +219,18 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       tid = (await tx.insert(schema.tournaments).values({
         name: input.name, startDate: start, ruleSetId: rule.id, format: input.categories.some((c) => c.format === 'GROUPS_KNOCKOUT') ? 'GROUPS_KNOCKOUT' : 'KNOCKOUT', ...fields,
       }).returning())[0]!.id;
+    }
+    // the singles matches of the categories about to be rebuilt, to tell the players what is new or moved afterwards
+    if (existing && input.categories.length) {
+      const prior = (await tx.execute(sql`
+        select c.name as category, m.stage, m.round, m.scheduled_start, m.not_before, m.court_label, ea.player_id as a_pid, eb.player_id as b_pid
+        from matches m join categories c on c.id = m.category_id join entries ea on ea.id = m.a_entry_id join entries eb on eb.id = m.b_entry_id
+        where c.tournament_id = ${tid} and c.name in (select jsonb_array_elements_text(${JSON.stringify(input.categories.map((c) => c.name))}::jsonb))`)) as unknown as
+        { category: string; stage: string; round: number; scheduled_start: string | Date | null; not_before: string | Date | null; court_label: string | null; a_pid: string; b_pid: string }[];
+      for (const r of prior) {
+        const at = r.scheduled_start ?? r.not_before;
+        alerts.before.set(matchKey(r.category, r.stage, r.round, r.a_pid, r.b_pid), { start: at ? new Date(at).toISOString() : null, court: r.court_label ?? '' });
+      }
     }
     // categories being refreshed are rebuilt from scratch (entries, groups, matches and draw cascade)
     if (input.categories.length) {
@@ -345,6 +361,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
         return eid;
       };
       const ms = c.matches.map((m) => ({ m, a: entryFor(c.gender, m.a), b: entryFor(c.gender, m.b), id: randomUUID() }));
+      const playerOfEntry = new Map(entryRows.map((r) => [r.id, r.player]));
+      for (const x of ms) alerts.after.push({ category: c.name, stage: x.m.stage, round: x.m.round, aPlayer: playerOfEntry.get(x.a)!, bPlayer: playerOfEntry.get(x.b)!, aName: x.m.a.name, bName: x.m.b.name, start: x.m.unscheduled ? null : x.m.start, court: x.m.venue || '', done: x.m.done });
       if (entryRows.length) {
         await tx.execute(sql`
           insert into entries (id, category_id, player_id, status, payment_status)
@@ -481,6 +499,13 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
     }
     stats.players = everyone.size;
   });
+  // tell the players (and their guardians) what is new, right away: one message per player
+  if (!stats.skipped && alerts.after.length) {
+    try {
+      const events = matchEvents(alerts.before, alerts.after, now, end >= now);
+      if (events.length && (await sendMatchAlerts(db, input.name, events, now))) await flushNotifications(db);
+    } catch { /* an alert never fails an import */ }
+  }
   return stats;
 }
 
