@@ -63,7 +63,7 @@ describe('doubles from the API', () => {
 
 describe('resultKind (how the API says a match ended)', () => {
   it('knows the usual statuses', () => {
-    expect(resultKind({ statusCode: 'final' })).toBe('final');
+    expect(resultKind({ statusCode: 'final', winner: 'A', score: { sets: [[6, 2], [6, 3]] } })).toBe('final');
     expect(resultKind({ statusCode: 'retired' })).toBe('retired');
     expect(resultKind({ statusCode: 'walkover' })).toBe('walkover');
     expect(resultKind({ statusCode: 'scheduled' })).toBeNull();
