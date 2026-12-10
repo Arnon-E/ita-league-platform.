@@ -6,6 +6,13 @@ const m = (round: number, a: string | null, b: string | null, winner: string | n
 const names = (col: (BracketMatch | null)[]) => col.map((x) => (x ? `${x.aEntryId}-${x.bEntryId}` : '·'));
 
 describe('knockout bracket layout', () => {
+  it('keeps a match with one player known (the other waits for an earlier match) above the match of that player, not in the first free slot', () => {
+    const ms = [m(1, 'A', 'B', null), m(1, 'C', 'D', null), m(1, 'E', 'F', null), m(1, 'G', 'H', 'H'), m(2, 'H', null, null)];
+    const out = bracketLayout(ms)!;
+    expect(names(out.cols[1]!)).toEqual(['·', 'H-null']);
+    expect(names(out.cols[0]!)).toEqual(['A-B', 'C-D', 'E-F', 'G-H']);
+  });
+
   it('puts every match above the two matches its players came from, and leaves out the third-place match', () => {
     // listed out of order on purpose; semifinal losers C and F play for third place in the semifinal round
     const ms = [

@@ -33,6 +33,17 @@ export function bracketLayout<M extends BracketMatch>(all: M[]): { cols: (M | nu
   slots = 2 ** Math.ceil(Math.log2(Math.max(1, slots)));
   const depth = Math.log2(slots) + 1;
 
+  // where a match naturally sits: the first round in draw order, a later match above the match its player came from. A match with only one player known
+  // (the other still waits for an earlier match) has no feeder pair to hang from, and would otherwise take the first free slot instead of its own.
+  const natural = new Map<M, number>();
+  (main.get(r0) ?? []).forEach((m, i) => natural.set(m, i));
+  for (let r = r0 + 1; r <= last; r++) {
+    for (const m of main.get(r) ?? []) {
+      const feeder = (main.get(r - 1) ?? []).find((f) => f.winnerEntryId && (f.winnerEntryId === m.aEntryId || f.winnerEntryId === m.bEntryId) && natural.has(f));
+      if (feeder) natural.set(m, natural.get(feeder)! >> 1);
+    }
+  }
+
   // place from the final down: a match's two feeders go under it, matches with no parent yet fill the free slots in draw order
   const cols: (M | null)[][] = Array.from({ length: depth }, (_, k) => Array<M | null>(slots / 2 ** k).fill(null));
   for (let k = depth - 1; k >= 0; k--) {
@@ -45,10 +56,15 @@ export function bracketLayout<M extends BracketMatch>(all: M[]): { cols: (M | nu
     if (k < depth - 1) {
       cols[k + 1]!.forEach((parent, j) => {
         if (!parent) return;
-        col[2 * j] = take(parent.aEntryId);
-        col[2 * j + 1] = take(parent.bEntryId);
+        const fa = take(parent.aEntryId), fb = take(parent.bEntryId);
+        col[2 * j] = fa; col[2 * j + 1] = fb;
+        // a parent with one side still unknown: its one feeder goes where the draw has it, not always on the upper side
+        const lone = fa && !fb ? fa : fb && !fa ? fb : null;
+        if (lone && natural.get(lone) === 2 * j + 1) { col[2 * j] = null; col[2 * j + 1] = lone; }
       });
     }
+    // matches with a natural slot of their own that is still free go there
+    if (k > 0) for (const m of [...pool]) { const j = natural.get(m); if (j !== undefined && j < col.length && !col[j]) { col[j] = m; pool.splice(pool.indexOf(m), 1); } }
     for (let j = 0; j < col.length && pool.length; j++) if (!col[j] && !(k < depth - 1 && cols[k + 1]![j >> 1])) col[j] = pool.shift()!;
     for (let j = 0; j < col.length && pool.length; j++) if (!col[j]) col[j] = pool.shift()!;
   }
