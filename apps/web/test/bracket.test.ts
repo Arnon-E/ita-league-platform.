@@ -6,6 +6,13 @@ const m = (round: number, a: string | null, b: string | null, winner: string | n
 const names = (col: (BracketMatch | null)[]) => col.map((x) => (x ? `${x.aEntryId}-${x.bEntryId}` : '·'));
 
 describe('knockout bracket layout', () => {
+  it('puts the match drawn next to the one below a half-known match beside it (a draw of 8 in 4 pairs)', () => {
+    const ms = [m(1, 'A', 'B', null), m(1, 'C', 'D', null), m(1, 'E', 'F', null), m(1, 'G', 'H', null), m(1, 'I', 'J', 'J'), m(1, 'K', 'L', null), m(1, 'M', 'N', null), m(1, 'O', 'P', null), m(2, 'J', null, null)];
+    const out = bracketLayout(ms)!;
+    expect(names(out.cols[0]!)).toEqual(['A-B', 'C-D', 'E-F', 'G-H', 'I-J', 'K-L', 'M-N', 'O-P']);
+    expect(names(out.cols[1]!)).toEqual(['·', '·', 'J-null', '·']);
+  });
+
   it('keeps a match with one player known (the other waits for an earlier match) above the match of that player, not in the first free slot', () => {
     const ms = [m(1, 'A', 'B', null), m(1, 'C', 'D', null), m(1, 'E', 'F', null), m(1, 'G', 'H', 'H'), m(2, 'H', null, null)];
     const out = bracketLayout(ms)!;

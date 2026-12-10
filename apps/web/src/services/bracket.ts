@@ -61,6 +61,12 @@ export function bracketLayout<M extends BracketMatch>(all: M[]): { cols: (M | nu
         // a parent with one side still unknown: its one feeder goes where the draw has it, not always on the upper side
         const lone = fa && !fb ? fa : fb && !fa ? fb : null;
         if (lone && natural.get(lone) === 2 * j + 1) { col[2 * j] = null; col[2 * j + 1] = lone; }
+        // and the other place under it is the match drawn next to it, which is not named by the parent
+        if (lone) {
+          const at = col[2 * j] ? 2 * j + 1 : 2 * j;
+          const mate = pool.find((m) => natural.get(m) === at);
+          if (mate) { col[at] = mate; pool.splice(pool.indexOf(mate), 1); }
+        }
       });
     }
     // matches with a natural slot of their own that is still free go there
