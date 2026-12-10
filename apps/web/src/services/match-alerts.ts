@@ -30,8 +30,9 @@ export function matchEvents(before: Map<string, MatchBefore>, after: MatchNow[],
     else if (at !== null && prev.start === null) kind = 'new'; // the match was known, now it has a time: that is the schedule being published
     else if (at !== null && (prev.start !== m.start || prev.court !== m.court)) kind = 'moved';
     if (!kind) continue;
-    out.push({ playerId: m.aPlayer, playerName: m.aName, opponent: m.bName, kind, start: m.start, court: m.court });
-    out.push({ playerId: m.bPlayer, playerName: m.bName, opponent: m.aName, kind, start: m.start, court: m.court });
+    // a side still waiting for an earlier match has no player: the other one is told it has a match, the opponent to follow
+    if (m.aPlayer) out.push({ playerId: m.aPlayer, playerName: m.aName, opponent: m.bName, kind, start: m.start, court: m.court });
+    if (m.bPlayer) out.push({ playerId: m.bPlayer, playerName: m.bName, opponent: m.aName, kind, start: m.start, court: m.court });
   }
   return out;
 }
@@ -55,8 +56,9 @@ export function alertMessage(tournament: string, events: AlertEvent[], now: Date
   const title = timed ? 'שובץ משחק' : moved ? 'שינוי במועד המשחק' : 'נקבע היריב הבא';
   const line = (e: AlertEvent) => {
     const court = e.court ? ` · ${e.court.startsWith('מגרש') ? e.court : `מגרש ${e.court}`}` : '';
-    if (!e.start) return `${e.playerName}: נגד ${e.opponent} (המועד יעודכן)`;
-    return `${e.kind === 'moved' ? 'שונה: ' : ''}${e.playerName}: נגד ${e.opponent} · ${whenHe(e.start, now)}${court}`;
+    const vs = e.opponent ? `נגד ${e.opponent}` : 'היריב ייקבע';
+    if (!e.start) return `${e.playerName}: ${vs} (המועד יעודכן)`;
+    return `${e.kind === 'moved' ? 'שונה: ' : ''}${e.playerName}: ${vs} · ${whenHe(e.start, now)}${court}`;
   };
   const shown = events.slice(0, 3).map(line);
   if (events.length > 3) shown.push(`ועוד ${events.length - 3}`);

@@ -26,6 +26,10 @@ const names = (side) => (side?.players ?? []).map((p) => String(p.name ?? '').re
 const ids = (side) => (side?.players ?? []).map((p) => p.id).sort((a, b) => a - b).join(',');
 /** A side that is a real person (or pair) on the draw: not a bye, not "Winner" / "Loser" waiting for an earlier match. */
 const known = (side) => !side?.isBye && (side?.players?.length ?? 0) > 0;
+/** A side still waiting for the winner (or loser) of an earlier match: no player yet, and not a bye. */
+const waiting = (side) => !side?.isBye && !(side?.players?.length) && !!side?.placeholder;
+/** A match with one player known and the other still to be decided: the player already has a next match (a walkover, a bye, an early finish). */
+const half = (n) => (known(n.sideA) && waiting(n.sideB)) || (known(n.sideB) && waiting(n.sideA));
 const pairKey = (catId, code, a, b) => `${catId}|${code}|${[ids(a), ids(b)].sort().join('~')}`;
 
 /** Sets as the site stores them (a, b from the first side); the decider played to 10 or more is the match tiebreak. */
@@ -122,7 +126,9 @@ export function categoryFromApi(cat, detail, played, planned) {
 
   // knockout: the draw tree; a node is a match once both its players are known
   const nodes = (detail.draw ?? []).flatMap((d) => d.nodes.map((n) => ({ ...n, kind: d.kind })));
-  const real = nodes.filter((n) => DEPTH[n.roundCode] !== undefined && single(n) && known(n.sideA) && known(n.sideB));
+  // (singles also keep a match whose other side is still "Winner of ...": the one player known has a next match, with the time Loglig already gave it)
+  const oneKnown = (n) => !doubles && half(n) && (n.sideA?.players?.length === 1 || n.sideB?.players?.length === 1);
+  const real = nodes.filter((n) => DEPTH[n.roundCode] !== undefined && ((single(n) && known(n.sideA) && known(n.sideB)) || oneKnown(n)));
   if (real.length) {
     const maxDepth = Math.max(...real.map((n) => DEPTH[n.roundCode]));
     const order = new Map();

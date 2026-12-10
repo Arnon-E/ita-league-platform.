@@ -81,7 +81,8 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
     const matches: MatchIn[] = [];
     for (const m of c.matches) {
       const an = clean(m?.a?.name), bn = clean(m?.b?.name);
-      if (!an || !bn || an.includes('/') || bn.includes('/') || PLACEHOLDER_NAME.test(an) || PLACEHOLDER_NAME.test(bn) || Number.isNaN(Date.parse(m.start))) continue;
+      // one empty side is a knockout place still waiting for an earlier match: the other player's next match, not played yet
+      if ((!an && !bn) || ((!an || !bn) && (m.stage !== 'KO' || m.done)) || an.includes('/') || bn.includes('/') || (an && PLACEHOLDER_NAME.test(an)) || (bn && PLACEHOLDER_NAME.test(bn)) || Number.isNaN(Date.parse(m.start))) continue;
       matches.push({
         stage: m.stage === 'GROUP' ? 'GROUP' : 'KO', ...(m.group ? { group: clean(m.group, 40) } : {}),
         round: Math.max(1, Math.min(12, Number(m.round) || 1)), place: Math.max(1, Number(m.place) || 1), order: Number(m.order) || 0,
@@ -223,8 +224,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
     // the singles matches of the categories about to be rebuilt, to tell the players what is new or moved afterwards
     if (existing && input.categories.length) {
       const prior = (await tx.execute(sql`
-        select c.name as category, m.stage, m.round, m.scheduled_start, m.not_before, m.court_label, ea.player_id as a_pid, eb.player_id as b_pid
-        from matches m join categories c on c.id = m.category_id join entries ea on ea.id = m.a_entry_id join entries eb on eb.id = m.b_entry_id
+        select c.name as category, m.stage, m.round, m.scheduled_start, m.not_before, m.court_label, ea.player_id as a_pid, coalesce(eb.player_id, '') as b_pid
+        from matches m join categories c on c.id = m.category_id join entries ea on ea.id = m.a_entry_id left join entries eb on eb.id = m.b_entry_id
         where c.tournament_id = ${tid} and c.name in (select jsonb_array_elements_text(${JSON.stringify(input.categories.map((c) => c.name))}::jsonb))`)) as unknown as
         { category: string; stage: string; round: number; scheduled_start: string | Date | null; not_before: string | Date | null; court_label: string | null; a_pid: string; b_pid: string }[];
       for (const r of prior) {
@@ -296,7 +297,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
     for (const c of input.categories) {
       for (const m of c.matches) {
         for (const p of [m.a, m.b]) {
-          if (pick(c.gender, p.name, c.age)) continue;
+          if (!p.name || pick(c.gender, p.name, c.age)) continue; // an empty side is a knockout place still waiting for an earlier match
+
           const key = `cp:${c.gender}:${p.name}`;
           if (missing.has(key)) continue;
           const n = splitName(p.name);
@@ -354,7 +356,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       // entries: one per distinct player
       const entryOf = new Map<string, string>();
       const entryRows: { id: string; player: string }[] = [];
-      const entryFor = (gender: Gender, p: PersonIn) => {
+      const entryFor = (gender: Gender, p: PersonIn): string | null => {
+        if (!p.name) return null;
         const pid = pick(gender, p.name, c.age) as string;
         let eid = entryOf.get(pid);
         if (!eid) { eid = randomUUID(); entryOf.set(pid, eid); entryRows.push({ id: eid, player: pid }); everyone.add(pid); }
@@ -362,7 +365,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       };
       const ms = c.matches.map((m) => ({ m, a: entryFor(c.gender, m.a), b: entryFor(c.gender, m.b), id: randomUUID() }));
       const playerOfEntry = new Map(entryRows.map((r) => [r.id, r.player]));
-      for (const x of ms) alerts.after.push({ category: c.name, stage: x.m.stage, round: x.m.round, aPlayer: playerOfEntry.get(x.a)!, bPlayer: playerOfEntry.get(x.b)!, aName: x.m.a.name, bName: x.m.b.name, start: x.m.unscheduled ? null : x.m.start, court: x.m.venue || '', done: x.m.done });
+      for (const x of ms) alerts.after.push({ category: c.name, stage: x.m.stage, round: x.m.round, aPlayer: x.a ? playerOfEntry.get(x.a)! : '', bPlayer: x.b ? playerOfEntry.get(x.b)! : '', aName: x.m.a.name, bName: x.m.b.name, start: x.m.unscheduled ? null : x.m.start, court: x.m.venue || '', done: x.m.done });
       if (entryRows.length) {
         await tx.execute(sql`
           insert into entries (id, category_id, player_id, status, payment_status)
@@ -379,7 +382,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
           insert into groups (id, category_id, name, position)
           select t.id, ${catId}, t.name, t.position from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as t(id text, name text, position int)`);
         const member = new Map<string, string>();
-        for (const x of ms) if (x.m.stage === 'GROUP') { const g = groupId.get(x.m.group ?? 'בית 1')!; member.set(x.a, g); member.set(x.b, g); }
+        for (const x of ms) if (x.m.stage === 'GROUP' && x.a && x.b) { const g = groupId.get(x.m.group ?? 'בית 1')!; member.set(x.a, g); member.set(x.b, g); }
         const mrows = [...member].map(([entry, group]) => ({ id: randomUUID(), group, entry }));
         if (mrows.length) {
           await tx.execute(sql`
@@ -390,7 +393,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
 
       // who appears in a later knockout round (used to decide walkovers and retirements)
       const koMs = ms.filter((x) => x.m.stage === 'KO');
-      const later = (x: (typeof ms)[number], entry: string) => koMs.some((y) => y !== x && y.m.round > x.m.round && (y.a === entry || y.b === entry));
+      const later = (x: (typeof ms)[number], entry: string | null) => !!entry && koMs.some((y) => y !== x && y.m.round > x.m.round && (y.a === entry || y.b === entry));
 
       const counters = new Map<string, number>();
       const rows = ms.map((x) => {
@@ -446,7 +449,7 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
         : koMs.filter((x) => x.m.round === Math.min(...koMs.map((y) => y.m.round)) && x.m.place === 1);
       const seen = new Set<string>();
       const slots: { entryId: string | null }[] = [];
-      for (const x of first) for (const e of [x.a, x.b]) if (!seen.has(e)) { seen.add(e); slots.push({ entryId: e }); }
+      for (const x of first) for (const e of [x.a, x.b]) if (e && !seen.has(e)) { seen.add(e); slots.push({ entryId: e }); }
       for (const e of entryRows.map((r) => r.id)) if (!seen.has(e)) { seen.add(e); slots.push({ entryId: e }); }
       if (rows.length) {
         await tx.insert(schema.draws).values({

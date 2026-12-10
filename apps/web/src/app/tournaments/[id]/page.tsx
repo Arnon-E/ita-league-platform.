@@ -155,7 +155,7 @@ async function MyPlayerCard({ d, focus, mine, showAll }: { d: Detail; focus: Non
   const mineMs = d.ms.filter((m) => (m.aEntryId && myEntryIds.has(m.aEntryId)) || (m.bEntryId && myEntryIds.has(m.bEntryId)));
   const nowMs = Date.now();
   const live = d.t.status !== 'FINISHED' && d.t.status !== 'CANCELLED';
-  const next = mineMs.filter((m) => live && m.status === 'SCHEDULED' && m.aEntryId && m.bEntryId && (!m.scheduledStart || m.scheduledStart.getTime() >= nowMs - 864e5)).sort((a, b) => (a.scheduledStart?.getTime() ?? Infinity) - (b.scheduledStart?.getTime() ?? Infinity))[0];
+  const next = mineMs.filter((m) => live && m.status === 'SCHEDULED' && (!m.scheduledStart || m.scheduledStart.getTime() >= nowMs - 864e5)).sort((a, b) => (a.scheduledStart?.getTime() ?? Infinity) - (b.scheduledStart?.getTime() ?? Infinity))[0];
   const played = mineMs.filter((m) => m.status !== 'SCHEDULED' && m.status !== 'VOID' && m.winnerEntryId)
     .sort((a, b) => (b.scheduledStart?.getTime() ?? 0) - (a.scheduledStart?.getTime() ?? 0)).slice(0, 3);
   const opp = (m: (typeof d.ms)[number]) => d.names.get((m.aEntryId && myEntryIds.has(m.aEntryId) ? m.bEntryId : m.aEntryId) ?? '') ?? '';

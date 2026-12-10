@@ -497,3 +497,27 @@ describe('partial import (a draw page could not be read)', () => {
     expect((await db.select().from(schema.categories)).map((c) => c.name)).toEqual(['בנות 14']);
   });
 });
+
+describe('a knockout match whose other side waits for an earlier match', () => {
+  it('is stored with one entry, is a next match of the player with the opponent to be decided, and becomes a full match when the opponent is known', async () => {
+    await resetDb();
+    const input = (b: string) => validateCompetitionImport({
+      kind: 'competition', name: 'ארצית חנוכה', start: '2026-12-05', end: '2026-12-11', feeShekel: 0, level: 'NATIONAL', venues: [],
+      categories: [{ name: 'בנים 12', source: '1', gender: 'MALE', age: 12, format: 'KNOCKOUT', matches: [
+        m({ a: p('איתן רוזנמן'), b: p('דניאל ארז'), walkover: true, winner: 'b', start: '2026-12-10T07:00:00.000Z' }),
+        m({ round: 2, a: p('דניאל ארז'), b: { name: b, club: '' }, done: false, start: '2026-12-11T09:15:00.000Z' }),
+      ] }],
+    });
+    const now = new Date('2026-12-10T12:00:00Z');
+    expect(await importCompetition(db, input(''), now)).toMatchObject({ matches: 2 });
+    const half = (await db.select().from(schema.matches)).find((x) => x.round === 2)!;
+    expect(half.aEntryId).toBeTruthy();
+    expect(half.bEntryId).toBeNull();
+    expect(half.scheduledStart?.toISOString()).toBe('2026-12-11T09:15:00.000Z');
+    // the same import again (the opponent is still not known) changes nothing
+    expect(await importCompetition(db, input(''), now)).toMatchObject({ matches: 2 });
+    // the opponent becomes known: the match is complete
+    expect(await importCompetition(db, input('יאיר אמסלם'), now)).toMatchObject({ matches: 2 });
+    expect((await db.select().from(schema.matches)).find((x) => x.round === 2)!.bEntryId).toBeTruthy();
+  });
+});

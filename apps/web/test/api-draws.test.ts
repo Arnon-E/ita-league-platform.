@@ -29,6 +29,22 @@ describe('categoryFromApi (the public tournament API as a category document)', (
     expect(played1.start).toBe('2026-12-05T08:30:00.000Z');
     expect(walkover).toMatchObject({ done: true, walkover: true, winner: 'b', sets: [], unscheduled: true });
   });
+  it('keeps a knockout match whose other side still waits for an earlier match: the player already has a next match, with its time', () => {
+    const d = { groups: [], draw: [{ name: 'בנים 12', kind: 'main', nodes: [
+      node(10, 'QF', 0, 1, 2, tbd, tbd, 'scheduled'),
+      node(11, 'QF', 1, 3, 4, side(9, 'דניאל ארז'), tbd, 'scheduled'),
+      node(1, 'R16', 0, null, null, side(1, 'א א'), side(2, 'ב ב'), 'scheduled'),
+      node(2, 'R16', 1, null, null, side(3, 'ג ג'), side(4, 'ד ד'), 'scheduled'),
+      node(3, 'R16', 2, null, null, side(5, 'ה ה'), side(9, 'דניאל ארז'), 'walkover', { winner: 'B' }),
+      node(4, 'R16', 3, null, null, side(7, 'ז ז'), side(8, 'ח ח'), 'scheduled'),
+    ] }] };
+    const planned = [{ catId: 9, roundCode: 'QF', day: '2026-12-11', time: '11:15', court: { name: '' }, sideA: side(9, 'דניאל ארז'), sideB: tbd }];
+    const k = categoryFromApi({ id: 9, name: 'בנים 12', type: 'singles' }, d, [], planned)!;
+    const half = k.matches.find((m: { a: { name: string }; b: { name: string } }) => m.a.name === 'דניאל ארז' && m.b.name === '');
+    expect(half).toMatchObject({ done: false, start: '2026-12-11T09:15:00.000Z' });
+    expect(half.unscheduled).toBeUndefined();
+    expect(k.matches.filter((m: { b: { name: string } }) => m.b.name === '')).toHaveLength(1); // a match with neither player known is still left out
+  });
   it('is null when nothing is on the draw yet', () => {
     expect(categoryFromApi({ id: 9, name: 'בנים 14', type: 'singles' }, { groups: [], draw: [] }, [], [])).toBeNull();
   });

@@ -86,7 +86,7 @@ export async function followedOverview(db: Db, userId: string) {
     const vs = (m: (typeof ms)[number]['m']) => names.get((side(m) === 'a' ? m.bEntryId : m.aEntryId) ?? '') ?? '';
     const done = own.filter(({ m }) => m.status !== 'SCHEDULED' && m.status !== 'VOID' && m.aEntryId && m.bEntryId)
       .sort((x, y) => (y.m.scheduledStart?.getTime() ?? 0) - (x.m.scheduledStart?.getTime() ?? 0)).slice(0, 5);
-    const upcoming = own.filter(({ m }) => m.status === 'SCHEDULED' && m.aEntryId && m.bEntryId).sort((x, y) => (x.m.scheduledStart?.getTime() ?? Infinity) - (y.m.scheduledStart?.getTime() ?? Infinity))[0];
+    const upcoming = own.filter(({ m }) => m.status === 'SCHEDULED').sort((x, y) => (x.m.scheduledStart?.getTime() ?? Infinity) - (y.m.scheduledStart?.getTime() ?? Infinity))[0];
     return {
       id: p.id, name: `${p.firstName} ${p.lastName}`, club, clubId: p.clubId, rank: rankBy.get(p.id)?.rank ?? null, points: rankBy.get(p.id)?.points ?? 0,
       recent: done.map(({ m, t }) => {

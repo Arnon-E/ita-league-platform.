@@ -119,7 +119,8 @@ async function myPeople(db: Db, actor: Actor) {
     // "next" means still ahead: a match left SCHEDULED in a competition that is long over (or a date far in the past) is stale data, not a next match
     const upcoming = (d?.matches ?? []).filter((m) => {
       const tn = catOf.get(m.categoryId)?.t;
-      return m.status === 'SCHEDULED' && m.aEntryId && m.bEntryId && !!tn && tn.status !== 'FINISHED' && tn.status !== 'CANCELLED' && tn.endDate >= new Date(now.getTime() - 864e5)
+      // (the opponent may not be known yet: a walkover or a bye in the round before)
+      return m.status === 'SCHEDULED' && (m.aEntryId || m.bEntryId) && !!tn && tn.status !== 'FINISHED' && tn.status !== 'CANCELLED' && tn.endDate >= new Date(now.getTime() - 864e5)
         && (!m.scheduledStart || m.scheduledStart.getTime() >= now.getTime() - 864e5);
     })
       .sort((a, b) => (a.scheduledStart?.getTime() ?? Infinity) - (b.scheduledStart?.getTime() ?? Infinity));
