@@ -15,10 +15,11 @@ import { fileURLToPath } from 'node:url';
 import { ageOf, buildCategory, buildDoubles, genderOf, israelToUtc, koRound, parseCategoryPage, parseCompetitionPage, sameCompetition } from './parse.mjs';
 
 import { loglogSeasons } from './seasons.mjs';
-import { apiBlockedUntil, blockPages, competitionFromApi, pagesBlockedUntil } from './api-draws.mjs';
+import { apiBlockedUntil, apiRequestsMade, blockPages, competitionFromApi, pagesBlockedUntil } from './api-draws.mjs';
 import { ORG_URL, buildTsCompetition, parseOrgList, readTournament, sameMasters, session as tsSession } from './tournamentsoftware.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+process.on('exit', () => console.log(`API requests this run: ${apiRequestsMade()}`));
 const OUT = process.env.LOGLIG_DUMP_DIR ? path.resolve(process.env.LOGLIG_DUMP_DIR) : path.resolve(here, '../../.loglig-dump'); // LOGLIG_DUMP_DIR: where the development syncs keep their data
 const slug = (s) => 'https://ita.co.il/' + encodeURI(s) + '/';
 // every competition listing on ita.co.il: key -> { url, level, section }

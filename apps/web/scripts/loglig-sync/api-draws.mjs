@@ -33,9 +33,23 @@ export function apiBlockedUntil() {
   try { const until = JSON.parse(readFileSync(coolFile, 'utf8')).until || 0; return until > Date.now() ? until : 0; } catch { return 0; }
 }
 // A run has a budget of requests to this API (the 2026-12-14 block came after runs of thousands); past it nothing more is asked and the run goes on with what it has.
-const BUDGET = Number(process.env.LOGLIG_API_BUDGET) || 800;
+const BUDGET = Number(process.env.LOGLIG_API_BUDGET) || 400;
+// ...and all the runs on this PC together have one per hour (api-hour.json): on 2026-12-14, on a fresh address, about 800 requests inside an hour (two daily-sized dry runs and
+// the live syncs) brought a 429 with a one-hour wait. The real limit is not known; this stays well under that.
+const HOURLY = Number(process.env.LOGLIG_API_HOURLY) || 450;
+const hourFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/api-hour.json');
+function takeHourly() {
+  let h = { at: Date.now(), n: 0 };
+  try { const x = JSON.parse(readFileSync(hourFile, 'utf8')); if (Date.now() - x.at < 3600e3) h = x; } catch { /* a new hour */ }
+  if (h.n >= HOURLY) return false;
+  h.n++;
+  try { if (existsSync(path.dirname(hourFile))) writeFileSync(hourFile, JSON.stringify(h)); } catch { /* counted by the run only */ }
+  return true;
+}
 let requests = 0;
-export class RequestBudgetUsed extends RateLimited { constructor() { super(0); this.message = `API request budget used (${BUDGET} per run)`; } }
+/** Requests this process has sent to the API (cache hits do not count). */
+export const apiRequestsMade = () => requests;
+export class RequestBudgetUsed extends RateLimited { constructor() { super(0); this.message = `API request budget used (${BUDGET} per run, ${HOURLY} per hour for all runs)`; } }
 
 // What one process read is kept for a while for the others (the live site's sync, the dev site's, the passes of the daily sync all run on this PC, from one address).
 // One file per key, written whole (a rename), so two runs at once cannot tear it.
@@ -68,7 +82,7 @@ export async function getJson(url, fallback) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const blocked = apiBlockedUntil();
     if (blocked) throw new RateLimited(Math.ceil((blocked - Date.now()) / 1000));
-    if (++requests > BUDGET) throw new RequestBudgetUsed();
+    if (++requests > BUDGET || !takeHourly()) throw new RequestBudgetUsed();
     await sleep(150);
     try {
       const r = await fetch(url, { headers: { accept: 'application/json' } });

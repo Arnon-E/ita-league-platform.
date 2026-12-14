@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage, sameCompetition } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
-import { apiBlockedUntil, competitionFromApi, getJsonCached as getPublicJson, RateLimited as ApiRateLimited, resultKind } from './api-draws.mjs';
+import { apiBlockedUntil, apiRequestsMade, competitionFromApi, getJsonCached as getPublicJson, RateLimited as ApiRateLimited, resultKind } from './api-draws.mjs';
 import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +38,7 @@ async function getJson(url, fallback) {
 }
 // The live site's sync and the dev site's both run every 10 minutes on this PC: what one read in the last 8 minutes the other takes from api-cache (api-draws.mjs), so the API is asked about once per 10 minutes, not twice.
 const FRESH_MS = 8 * 60 * 1000;
+process.on('exit', () => console.log(`API requests this run: ${apiRequestsMade()}`)); // watched in the log: the budget is api-draws.mjs's LOGLIG_API_BUDGET
 /** The open tournament API with the shared cooldown and cache (api-draws.mjs): while Loglig has blocked it (or this run's request budget is used) nothing is asked, the fallback is returned. */
 async function getPublic(url, fallback) {
   try { return await getPublicJson(url, fallback, FRESH_MS); } catch (e) { if (e instanceof ApiRateLimited) return fallback ?? null; throw e; }
