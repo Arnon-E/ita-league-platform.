@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage, sameCompetition } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
-import { competitionFromApi, resultKind } from './api-draws.mjs';
+import { apiBlockedUntil, competitionFromApi, getJson as getPublicJson, RateLimited as ApiRateLimited, resultKind } from './api-draws.mjs';
 import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +35,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function getJson(url, fallback) {
   await sleep(300);
   try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); } catch (e) { if (fallback !== undefined) return fallback; throw e; }
+}
+/** The open tournament API with the shared cooldown (api-draws.mjs): while Loglig has blocked it nothing is asked, the fallback is returned. */
+async function getPublic(url, fallback) {
+  try { return await getPublicJson(url, fallback); } catch (e) { if (e instanceof ApiRateLimited) return fallback ?? null; throw e; }
 }
 // Loglig (behind Cloudflare) answers HTTP 429 with Retry-After when it is asked too much. That is not "no draw yet": the run stops, the wait is saved,
 // and the 10-minute runs that follow stay away until it is over (asking during a block only prolongs it).
@@ -83,7 +87,7 @@ for (const season of SEASONS) for (const ep of ['CompetitionsYouth', 'Competitio
 for (const c of apiLists) {
   const id = c.categoriLIstItem?.[0]?.Id;
   if (!id || /\b20\d\d\b/.test(c.CompetitionTitle) || findLive(c.CompetitionTitle) || !live.some((t) => sameCompetition(noYear(t.name), c.CompetitionTitle))) continue;
-  const meta = await getJson(`${API}/public/tournament/${id}/meta`, null);
+  const meta = await getPublic(`${API}/public/tournament/${id}/meta`, null);
   if (meta) yearless.set(id, { start: Date.parse(meta.startDate), end: Date.parse(meta.endDate) });
 }
 /** The site's not-finished tournament for a Loglig competition (an item of the app's lists). */
@@ -104,8 +108,8 @@ for (const c of apiLists) {
   const t = matchLive(c);
   if (!leagueId || !t) continue;
   liveComps.push({ c, leagueId, t });
-  const meta = await getJson(`${API}/public/tournament/${leagueId}/meta`, null);
-  const results = await getJson(`${API}/public/tournament/${leagueId}/results`, []);
+  const meta = await getPublic(`${API}/public/tournament/${leagueId}/meta`, null);
+  const results = await getPublic(`${API}/public/tournament/${leagueId}/results`, []);
   const catName = new Map((meta?.categories ?? []).map((k) => [k.id, k.name]));
   for (const r of results) {
     if (r.sideA?.players?.length !== 1 || r.sideB?.players?.length !== 1 || !catName.has(r.catId)) continue; // doubles stay with the draw pages
@@ -117,7 +121,7 @@ for (const c of apiLists) {
     });
   }
   // Does the API show a match while it is being played? Not seen yet: any live match, or a status the sync does not know, is written to .loglig-dump/live-probe.log for a look.
-  const home = await getJson(`${API}/public/tournament/${leagueId}/home`, null);
+  const home = await getPublic(`${API}/public/tournament/${leagueId}/home`, null);
   const odd = [...(home?.live ?? []), ...(home?.today ?? []), ...results].filter((m) => !['final', 'walkover', 'retired', 'disqualified', 'not_played', 'scheduled'].includes(m.statusCode));
   if ((home?.live?.length || odd.length) && existsSync(path.resolve(here, '../../.loglig-dump'))) {
     appendFileSync(path.resolve(here, '../../.loglig-dump/live-probe.log'), `${new Date().toISOString()} ${c.CompetitionTitle}: live ${home?.live?.length ?? 0}, unknown status ${odd.length}\n${JSON.stringify([...(home?.live ?? []).slice(0, 3), ...odd.slice(0, 3)])}\n`);

@@ -5,14 +5,39 @@
 //   categories/<id>            the draw as a tree: every match (played or not) with its two feeder matches and its position (slot), plus the groups
 //   categories/<id>/matches    matches already played, with day, time and court
 //   order-of-play?day=         the matches scheduled for a day, with time and court
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { genderOf, ageOf, israelToUtc } from './parse.mjs';
 
 const API = 'https://loglig.com:8443/api/public/tournament';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function getJson(url, fallback) {
+
+// Loglig (Cloudflare) answers this API with 429 and a Retry-After when it is asked too much; the block can last weeks (22 days seen on 2026-12-14, after the
+// syncs kept asking while blocked). A 429 is saved in .loglig-dump/api-cooldown.json and every script stays away until it is over: no retries, no probing.
+const coolFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/api-cooldown.json');
+const MAX_WAIT_S = 24 * 3600; // look again at least once a day, in case the block was lifted early
+export class RateLimited extends Error { constructor(seconds) { super(`429 rate limited, retry after ${seconds}s`); this.seconds = seconds; } }
+/** Epoch ms until which the public tournament API must not be asked (0 when free). */
+export function apiBlockedUntil() {
+  try { const until = JSON.parse(readFileSync(coolFile, 'utf8')).until || 0; return until > Date.now() ? until : 0; } catch { return 0; }
+}
+/** GET JSON from the public tournament API. A 429 (or a saved cooldown) throws RateLimited at once, whatever the fallback. */
+export async function getJson(url, fallback) {
   for (let attempt = 1; attempt <= 3; attempt++) {
+    const blocked = apiBlockedUntil();
+    if (blocked) throw new RateLimited(Math.ceil((blocked - Date.now()) / 1000));
     await sleep(150);
-    try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (r.ok) return await r.json(); if (r.status === 404) break; } catch { /* try again */ }
+    try {
+      const r = await fetch(url, { headers: { accept: 'application/json' } });
+      if (r.ok) return await r.json();
+      if (r.status === 404) break;
+      if (r.status === 429) {
+        const seconds = Math.min(Number(r.headers.get('retry-after')) || 600, MAX_WAIT_S);
+        if (existsSync(path.dirname(coolFile))) writeFileSync(coolFile, JSON.stringify({ until: Date.now() + seconds * 1000, at: new Date().toISOString() }));
+        throw new RateLimited(seconds);
+      }
+    } catch (e) { if (e instanceof RateLimited) throw e; /* try again */ }
     await sleep(1500 * attempt);
   }
   if (fallback !== undefined) return fallback;
