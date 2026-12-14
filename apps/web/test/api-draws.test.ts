@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketOf, categoryFromApi, resultKind } from '../scripts/loglig-sync/api-draws.mjs';
+import { bracketOf, cacheGet, cachePut, categoryFromApi, resultKind } from '../scripts/loglig-sync/api-draws.mjs';
 
 const side = (id: number, name: string) => ({ players: [{ id, name, club: null, country: null, seed: null }], seed: null, isBye: false, placeholder: null, from: null });
 const tbd = { players: [], seed: null, isBye: false, placeholder: 'Winner', from: null };
@@ -111,5 +111,16 @@ describe('group walkovers (the API names no winner there)', () => {
     const flat = { draw: [], groups: [{ name: 'בית 1', standings: [standing(A, 1), standing(B, 1)] }] };
     const doc = categoryFromApi({ id: 7, name: 'בנים 12', type: 'singles' }, flat, [gm(A, B, 'walkover', null)], [])!;
     expect(doc.matches[0].winner).toBeUndefined();
+  });
+});
+
+describe('the shared API cache', () => {
+  it('gives back what another run stored while it is fresh, and nothing when it is too old or no age is asked', () => {
+    const key = `test:${Date.now()}`;
+    cachePut(key, { a: [1, 2] });
+    expect(cacheGet(key, 60_000)).toEqual({ a: [1, 2] });
+    expect(cacheGet(key, 0)).toBeUndefined();
+    expect(cacheGet(key, -1)).toBeUndefined();
+    expect(cacheGet(`${key}-other`, 60_000)).toBeUndefined();
   });
 });

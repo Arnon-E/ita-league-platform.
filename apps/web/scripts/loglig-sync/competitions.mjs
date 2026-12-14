@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { ageOf, buildCategory, buildDoubles, genderOf, israelToUtc, koRound, parseCategoryPage, parseCompetitionPage, sameCompetition } from './parse.mjs';
 
 import { loglogSeasons } from './seasons.mjs';
-import { competitionFromApi } from './api-draws.mjs';
+import { apiBlockedUntil, blockPages, competitionFromApi, pagesBlockedUntil } from './api-draws.mjs';
 import { ORG_URL, buildTsCompetition, parseOrgList, readTournament, sameMasters, session as tsSession } from './tournamentsoftware.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -84,13 +84,15 @@ function ensureTeamIndex() {
   return teamIndexReady;
 }
 const apiComps = new Map(); // leagueId -> Promise of the competition's singles categories
+let apiFailures = 0; // reads of the API that failed in this run: a competition that looks empty after one is not remembered as empty
 /** The category the API has for a draw-page id (TeamId), or null: not on the API, a doubles draw, or no draw there yet. `label` is the ita.co.il section ("מוקדמות", "בית הגמר"). */
 async function apiCategory(teamId, label = '') {
   if (args.includes('--html-only')) return null;
   await ensureTeamIndex();
   const leagueId = teamLeague.get(Number(teamId));
   if (!leagueId) return null;
-  if (!apiComps.has(leagueId)) apiComps.set(leagueId, competitionFromApi(leagueId).catch((e) => { console.warn('  public API failed for league', leagueId, String(e.message).slice(0, 80)); return null; }));
+  // a copy another run on this PC (the live site's sync, the dev site's, an earlier pass) read in the last 90 minutes is used, so the API is asked once for all of them
+  if (!apiComps.has(leagueId)) apiComps.set(leagueId, competitionFromApi(leagueId, 90 * 60 * 1000).catch((e) => { apiFailures++; console.warn('  public API failed for league', leagueId, String(e.message).slice(0, 80)); return null; }));
   const comp = await apiComps.get(leagueId);
   const single = comp?.categories.find((k) => k.source === String(teamId));
   const pairs = comp?.doubles.find((k) => k.source === String(teamId));
@@ -212,15 +214,16 @@ function trimOutliers(dates) {
 // 429/502/503/504) is a failed read and is tried again a few times, then reported loudly: a run that silently saw "no draws" used to push empty competitions.
 const drawFailures = [];
 let drawBlocked = false;
+let blockedReads = 0; // draw pages not read because Loglig has blocked them (429): waiting ten minutes and running again does not help, so these are not "DRAW PAGE FAILED"
 async function readDrawPage(teamId, season, title) {
-  if (drawBlocked) { drawFailures.push({ title, teamId, season, msg: 'blocked (429)' }); return null; } // later competitions of the run are partial too
+  if (drawBlocked || pagesBlockedUntil()) { blockedReads++; return null; } // later competitions of the run are partial too; another run's block (live-results, app-new, the dev sync) counts
   const url = `https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${teamId}?seasonId=${season}`;
   for (let attempt = 1; ; attempt++) {
     try { return parseCategoryPage(await get(url, 1)); } catch (e) {
       const msg = String(e.message);
       if (/^(404|500) /.test(msg)) return null; // no such page for this season
       if (/^429 /.test(msg)) { // Loglig asks to stop: more reads only prolong the block
-        if (!drawBlocked) { drawBlocked = true; drawFailures.push({ title, teamId, season, msg }); console.warn(`  !! DRAW PAGE FAILED: Loglig rate limit (429), no more draw pages are read in this run: ${title}`); }
+        if (!drawBlocked) { drawBlocked = true; blockedReads++; blockPages(3600); console.warn(`  !! DRAW PAGES BLOCKED: Loglig rate limit (429), no more draw pages are read in this run or by the other syncs for an hour: ${title}`); }
         return null;
       }
       if (attempt >= 4) { drawFailures.push({ title, teamId, season, msg: msg.slice(0, 80) }); console.warn(`  !! DRAW PAGE FAILED after ${attempt} tries: ${title} (category ${teamId}, season ${season}): ${msg.slice(0, 80)}`); return null; }
@@ -237,12 +240,27 @@ async function mergeAppCompetitions(docs) {
   }
   const apps = await readAppCompetitions(seasonIds);
   console.log(`\nLoglig app: ${apps.length} competitions`);
-  let added = 0, enriched = 0;
+  let added = 0, enriched = 0, skippedOld = 0;
+  // With --recent, a competition that is over is not read again (each read is several requests to Loglig): its end date comes from the app's list of competitions (not
+  // rate limited), and one found to be empty or long over is remembered for 3 days in old-competitions.json (shared by the live and dev syncs). The hourly app-new.mjs
+  // catches a draw published meanwhile.
+  await ensureTeamIndex();
+  const ends = new Map(); // leagueId -> end date
+  try { for (const c of JSON.parse(await get('https://loglig.com:8443/api/NewUnion/GetUnionCompetitions/38'))) if (c.LeagueId && c.LeagueEndDate) ends.set(Number(c.LeagueId), String(c.LeagueEndDate).slice(0, 10)); } catch { /* every competition is read */ }
+  const idleFile = path.resolve(here, '../../.loglig-dump/old-competitions.json');
+  let idle = {};
+  try { idle = JSON.parse(readFileSync(idleFile, 'utf8')); } catch { /* none remembered */ }
+  for (const t of Object.keys(idle)) if (daysAgo(idle[t]) >= 3) delete idle[t];
   for (const a of apps) {
     if (only.length && !only.some((o) => a.title.includes(o)) && !docs.some((d) => sameCompetition(d.name, a.title))) continue;
     try {
       const doc = docs.find((d) => sameCompetition(d.name, a.title));
       if (doc && daysAgo(doc.end) > recentDays) continue;
+      if (!doc && recentDays !== Infinity) {
+        const end = ends.get(teamLeague.get(Number(a.categories[0]?.TeamId)));
+        if ((end && end >= '2000' && daysAgo(end) > recentDays) || a.title in idle) { skippedOld++; continue; }
+      }
+      const failsBefore = apiFailures;
       const cats = [], dbls = [];
       for (const c of a.categories) {
         const fromApi = await apiCategory(c.TeamId);
@@ -283,8 +301,9 @@ async function mergeAppCompetitions(docs) {
       // Loglig's empty date (01/01/1753) is not a date; an app-only competition that ended long ago is history, same as on the ita.co.il path
       // one mistyped match date (a month after everything else) must not stretch the competition: dates cut off by a gap of over 14 days are dropped
       const all = trimOutliers([...cats, ...dbls].flatMap((c) => c.matches.map((m) => m.start)).filter((d) => d >= '2000').sort());
-      if (!all.length) { console.log(`- app only, no dates yet: ${a.title}`); continue; }
-      if (daysAgo(all[all.length - 1].slice(0, 10)) > recentDays) continue;
+      const readOk = apiFailures === failsBefore && !drawBlocked && !apiBlockedUntil() && !pagesBlockedUntil(); // an empty result after a failed read says nothing
+      if (!all.length) { console.log(`- app only, no dates yet: ${a.title}`); if (readOk && recentDays !== Infinity) idle[a.title] = today; continue; }
+      if (daysAgo(all[all.length - 1].slice(0, 10)) > recentDays) { if (readOk) idle[a.title] = today; continue; }
       docs.push({
         kind: 'competition', name: a.title, start: all[0].slice(0, 10), end: all[all.length - 1].slice(0, 10), feeShekel: 0, level: appLevel(a.title), section: a.section,
         sourceUrl: '', registerUrl: '', registrationCloses: null, isDoubles: false, venues: [], categories: cats, doubles: dbls,
@@ -293,8 +312,10 @@ async function mergeAppCompetitions(docs) {
       console.log(`- + from the app: ${a.title}  ${cats.length} categories  ${cats.reduce((n, c) => n + c.matches.length, 0)} matches`);
     } catch (e) { console.warn('  app competition failed', a.title, String(e.message).slice(0, 80)); }
   }
-  console.log(`Loglig app: ${added} added, ${enriched} enriched with draws\n`);
+  if (push && recentDays !== Infinity) { try { writeFileSync(idleFile, JSON.stringify(idle)); } catch { /* read again next time */ } }
+  console.log(`Loglig app: ${added} added, ${enriched} enriched with draws, ${skippedOld} skipped as over or empty\n`);
   if (drawFailures.length) console.warn(`!! ${drawFailures.length} Loglig draw page(s) could not be read (see "DRAW PAGE FAILED" above): those competitions keep what the site already has; run again once Loglig answers.`);
+  if (blockedReads) console.warn(`!! ${blockedReads} draw page read(s) skipped: Loglig has blocked the draw pages (429). Those competitions keep what the site already has; the next syncs wait the block out.`);
 }
 
 if (listArg === 'all' || args.includes('--app')) await mergeAppCompetitions(docs);

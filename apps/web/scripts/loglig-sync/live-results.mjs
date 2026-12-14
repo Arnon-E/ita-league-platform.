@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCategory, buildDoubles, parseCategoryPage, sameCompetition } from './parse.mjs';
 import { loglogSeasons } from './seasons.mjs';
-import { apiBlockedUntil, competitionFromApi, getJson as getPublicJson, RateLimited as ApiRateLimited, resultKind } from './api-draws.mjs';
+import { apiBlockedUntil, competitionFromApi, getJsonCached as getPublicJson, RateLimited as ApiRateLimited, resultKind } from './api-draws.mjs';
 import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,9 +36,11 @@ async function getJson(url, fallback) {
   await sleep(300);
   try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); } catch (e) { if (fallback !== undefined) return fallback; throw e; }
 }
-/** The open tournament API with the shared cooldown (api-draws.mjs): while Loglig has blocked it nothing is asked, the fallback is returned. */
+// The live site's sync and the dev site's both run every 10 minutes on this PC: what one read in the last 8 minutes the other takes from api-cache (api-draws.mjs), so the API is asked about once per 10 minutes, not twice.
+const FRESH_MS = 8 * 60 * 1000;
+/** The open tournament API with the shared cooldown and cache (api-draws.mjs): while Loglig has blocked it (or this run's request budget is used) nothing is asked, the fallback is returned. */
 async function getPublic(url, fallback) {
-  try { return await getPublicJson(url, fallback); } catch (e) { if (e instanceof ApiRateLimited) return fallback ?? null; throw e; }
+  try { return await getPublicJson(url, fallback, FRESH_MS); } catch (e) { if (e instanceof ApiRateLimited) return fallback ?? null; throw e; }
 }
 // Loglig (behind Cloudflare) answers HTTP 429 with Retry-After when it is asked too much. That is not "no draw yet": the run stops, the wait is saved,
 // and the 10-minute runs that follow stay away until it is over (asking during a block only prolongs it).
@@ -142,7 +144,7 @@ try { hashes = JSON.parse(readFileSync(hashFile, 'utf8')); } catch { /* first ru
 const apiCats = new Set(); // category ids (TeamId) the API gave a draw for
 for (const { c, leagueId, t } of liveComps) {
   let api;
-  try { api = await competitionFromApi(leagueId); } catch (e) { console.warn(`!! ${t.name}: draws from the API failed (${e.message}), left to the draw pages`); continue; }
+  try { api = await competitionFromApi(leagueId, FRESH_MS); } catch (e) { console.warn(`!! ${t.name}: draws from the API failed (${e.message}), left to the draw pages`); continue; }
   for (const k of [...api.categories, ...api.doubles]) apiCats.add(Number(k.source));
   console.log(`${t.name}: ${api.categories.length} categories with draws from the API, ${api.categories.reduce((n, k) => n + k.matches.length, 0)} matches; ${api.doubles.length} doubles draws, ${api.doubles.reduce((n, k) => n + k.matches.length, 0)} matches`);
   if (!api.categories.length && !api.doubles.length) continue;

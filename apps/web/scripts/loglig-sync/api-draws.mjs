@@ -5,7 +5,8 @@
 //   categories/<id>            the draw as a tree: every match (played or not) with its two feeder matches and its position (slot), plus the groups
 //   categories/<id>/matches    matches already played, with day, time and court
 //   order-of-play?day=         the matches scheduled for a day, with time and court
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { genderOf, ageOf, israelToUtc } from './parse.mjs';
@@ -18,15 +19,56 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const coolFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/api-cooldown.json');
 const MAX_WAIT_S = 24 * 3600; // look again at least once a day, in case the block was lifted early
 export class RateLimited extends Error { constructor(seconds) { super(`429 rate limited, retry after ${seconds}s`); this.seconds = seconds; } }
+// The draw pages (loglig.com:2053) are blocked separately; live-results.mjs keeps their wait in live-results-cooldown.json, and the other scripts read it too.
+const pagesCoolFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/live-results-cooldown.json');
+/** Epoch ms until which the draw pages must not be read (0 when free). */
+export function pagesBlockedUntil() {
+  try { const until = JSON.parse(readFileSync(pagesCoolFile, 'utf8')).until || 0; return until > Date.now() ? until : 0; } catch { return 0; }
+}
+export function blockPages(seconds) {
+  try { if (existsSync(path.dirname(pagesCoolFile))) writeFileSync(pagesCoolFile, JSON.stringify({ until: Date.now() + seconds * 1000 })); } catch { /* the run itself still stops */ }
+}
 /** Epoch ms until which the public tournament API must not be asked (0 when free). */
 export function apiBlockedUntil() {
   try { const until = JSON.parse(readFileSync(coolFile, 'utf8')).until || 0; return until > Date.now() ? until : 0; } catch { return 0; }
 }
+// A run has a budget of requests to this API (the 2026-12-14 block came after runs of thousands); past it nothing more is asked and the run goes on with what it has.
+const BUDGET = Number(process.env.LOGLIG_API_BUDGET) || 800;
+let requests = 0;
+export class RequestBudgetUsed extends RateLimited { constructor() { super(0); this.message = `API request budget used (${BUDGET} per run)`; } }
+
+// What one process read is kept for a while for the others (the live site's sync, the dev site's, the passes of the daily sync all run on this PC, from one address).
+// One file per key, written whole (a rename), so two runs at once cannot tear it.
+const cacheDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/api-cache');
+const cacheFile = (key) => path.join(cacheDir, createHash('sha1').update(key).digest('hex') + '.json');
+export function cacheGet(key, maxAgeMs) {
+  if (!maxAgeMs) return undefined;
+  try { const c = JSON.parse(readFileSync(cacheFile(key), 'utf8')); return Date.now() - c.at <= maxAgeMs ? c.data : undefined; } catch { return undefined; }
+}
+export function cachePut(key, data) {
+  try {
+    if (!existsSync(path.dirname(cacheDir))) return;
+    mkdirSync(cacheDir, { recursive: true });
+    const f = cacheFile(key);
+    writeFileSync(`${f}.${process.pid}.tmp`, JSON.stringify({ at: Date.now(), key, data }));
+    renameSync(`${f}.${process.pid}.tmp`, f);
+  } catch { /* a cache that cannot be written only costs a request later */ }
+}
+/** getJson, but a copy read less than maxAgeMs ago (by any run on this PC) is used. */
+export async function getJsonCached(url, fallback, maxAgeMs) {
+  const hit = cacheGet(url, maxAgeMs);
+  if (hit !== undefined) return hit;
+  const data = await getJson(url, fallback);
+  if (data !== fallback) cachePut(url, data);
+  return data;
+}
+
 /** GET JSON from the public tournament API. A 429 (or a saved cooldown) throws RateLimited at once, whatever the fallback. */
 export async function getJson(url, fallback) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const blocked = apiBlockedUntil();
     if (blocked) throw new RateLimited(Math.ceil((blocked - Date.now()) / 1000));
+    if (++requests > BUDGET) throw new RequestBudgetUsed();
     await sleep(150);
     try {
       const r = await fetch(url, { headers: { accept: 'application/json' } });
@@ -203,7 +245,10 @@ export function bracketOf(draws) {
 }
 
 /** All categories of one competition from the API: { name, start, end, categories (singles), doubles }. */
-export async function competitionFromApi(leagueId) {
+export async function competitionFromApi(leagueId, maxAgeMs = 0) {
+  const key = `competition:${leagueId}`;
+  const hit = cacheGet(key, maxAgeMs);
+  if (hit !== undefined) return hit;
   const meta = await getJson(`${API}/${leagueId}/meta`);
   const planned = [];
   for (const day of meta.playDays ?? []) {
@@ -219,5 +264,7 @@ export async function competitionFromApi(leagueId) {
     const into = cat.type === 'doubles' ? doubles : categories;
     if (doc && !into.some((x) => x.name === doc.name)) into.push(doc);
   }
-  return { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories, doubles };
+  const result = { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories, doubles };
+  cachePut(key, result);
+  return result;
 }

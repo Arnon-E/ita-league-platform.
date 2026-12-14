@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCategoryPage, sameCompetition } from './parse.mjs';
+import { getJsonCached, pagesBlockedUntil, blockPages, RateLimited } from './api-draws.mjs';
 import { loglogSeasons } from './seasons.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,23 +64,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let pagesBlocked = false; // Loglig answered 429 to a draw page: no more pages this run
 
-/** The days a competition has matches, from the public tournament API (one small request, not rate limited); the draw pages only when the API does not know it. */
+/**
+ * The days a competition has matches, from the public tournament API (one small request, shared with the other syncs on this PC through api-draws.mjs's cache and
+ * cooldown); the draw pages only when the API does not know it. null = cannot tell now (Loglig has blocked the API or the pages): the title is left for the next hour.
+ */
 async function probeDates(candidate, seasons) {
   if (candidate.leagueId) {
-    await sleep(300);
     try {
-      const r = await fetch(`https://loglig.com:8443/api/public/tournament/${candidate.leagueId}/meta`, { headers: UA });
-      if (r.ok) return ((await r.json()).playDays ?? []).map((d) => String(d).slice(0, 10));
-    } catch { /* fall back to the draw pages */ }
+      const meta = await getJsonCached(`https://loglig.com:8443/api/public/tournament/${candidate.leagueId}/meta`, null, 50 * 60 * 1000);
+      if (meta) return (meta.playDays ?? []).map((d) => String(d).slice(0, 10));
+    } catch (e) { if (e instanceof RateLimited) return null; /* fall back to the draw pages */ }
   }
+  if (pagesBlockedUntil()) return null;
   const teamIds = candidate.teamIds;
   for (const id of teamIds.slice(0, 3)) {
-    if (pagesBlocked) break;
+    if (pagesBlocked) return null;
     for (const season of seasons) {
       await sleep(700);
       try {
         const r = await fetch(`https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${id}?seasonId=${season}`, { headers: UA });
-        if (r.status === 429) { pagesBlocked = true; console.warn('  !! Loglig rate limit (429): no more draw pages this run'); break; }
+        if (r.status === 429) { pagesBlocked = true; blockPages(Math.min(Number(r.headers.get('retry-after')) || 600, 3600)); console.warn('  !! Loglig rate limit (429): no more draw pages this run'); return null; }
         if (!r.ok) continue; // not this season's page (HTTP 500)
         const dates = parseCategoryPage(await r.text()).matches.map((m) => String(m.start ?? '').slice(0, 10));
         if (dates.length) return dates;
@@ -124,7 +128,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const candidates = newTitles(groups, onSite, state, recent[0], now.getTime());
   const current = [];
   for (const c of candidates) {
-    const s = drawState(await probeDates(c, [c.season, ...recent].filter((x, i, a) => a.indexOf(x) === i)), today);
+    const dates = await probeDates(c, [c.season, ...recent].filter((x, i, a) => a.indexOf(x) === i));
+    if (dates === null) continue; // blocked: look again next hour, the state stays
+    const s = drawState(dates, today);
     if (s === 'current') current.push(c.title); else if (s === 'past') state[c.title] = 'past';
     if (s !== 'none' || !(c.title in state)) console.log(`  ${s}: ${c.title}`);
     if (s === 'none') state[c.title] = now.getTime();
