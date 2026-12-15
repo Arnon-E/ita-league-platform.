@@ -275,6 +275,12 @@ async function Overview({ d, manage, compact = false, registered = false }: { d:
   const contacts = t.contacts ?? [];
   // a competition whose stages or age groups are played in different places (a final split between two cities): one line per stage and age group
   const places = (t.places ?? []).length > 1 && new Set((t.places ?? []).map((p) => p.club)).size > 1 ? t.places ?? [] : [];
+  // grouped by stage (and its dates): the place of each age group under it
+  const placeStages = places.reduce<{ stage: string; dates: string; items: typeof places }[]>((acc, p) => {
+    const g = acc.find((x) => x.stage === p.stage && x.dates === p.dates);
+    if (g) g.items.push(p); else acc.push({ stage: p.stage, dates: p.dates, items: [p] });
+    return acc;
+  }, []);
   // a Tennis Europe event in Israel: its draws, groups and results are on its page for events (the competition here has the details and who is accepted)
   const teEvent = t.sourceUrl?.match(/te\.tournamentsoftware\.com\/tournament\/([0-9a-f-]{36})/i)?.[1]?.toUpperCase() ?? null;
   // a planned ITF junior competition: the draws and results of the event itself are on its page for events (read from world.tennis)
@@ -282,19 +288,28 @@ async function Overview({ d, manage, compact = false, registered = false }: { d:
   const facts: [string, React.ReactNode][] = [
     ['תאריכים', `${fmtDate(t.startDate)} – ${fmtDate(t.endDate)} · ${days} ${tt('ימים')}`],
     // the address opens Waze, ready to navigate (the universal link opens the app on a phone and the web page elsewhere)
-    ...(venue ? [['מקום', (
+    ...(venue && !places.length ? [['מקום', (
       <a href={`https://waze.com/ul?q=${encodeURIComponent([venue.city, venue.name].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="waze">
         <u>{[venue.name, venue.city].filter(Boolean).join(', ')}</u> <span className="pill ok" style={{ marginInlineStart: 6 }}>{tt('ניווט ב-Waze')}</span>
       </a>
     )] as [string, React.ReactNode]] : []),
     ...(places.length ? [['מקומות', (
-      <div className="grid" style={{ gap: 4 }}>
-        {places.map((p, i) => (
-          <span key={i}>
-            {[p.stage, p.ages].filter(Boolean).join(' · ')}: {' '}
-            <a href={`https://waze.com/ul?q=${encodeURIComponent([p.address, p.club].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="waze"><u>{[p.club, p.address].filter(Boolean).join(', ')}</u></a>
-            {p.dates && <span className="muted"> ({p.dates})</span>}
-          </span>
+      <div className="places">
+        {placeStages.map((g, gi) => (
+          <section key={gi} className="place-stage">
+            <div className="place-head">
+              {g.stage && <strong>{tt(g.stage)}</strong>}
+              {g.dates && <span className="muted">{g.dates}</span>}
+            </div>
+            {g.items.map((p, i) => (
+              <a key={i} className="place-card waze" href={`https://waze.com/ul?q=${encodeURIComponent([p.address, p.club].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer">
+                {p.ages && <span className="pill">{p.ages}</span>}
+                <span className="place-name">{p.club}</span>
+                {p.address && <span className="muted">{p.address}</span>}
+                <span className="pill ok">{tt('ניווט ב-Waze')}</span>
+              </a>
+            ))}
+          </section>
         ))}
       </div>
     )] as [string, React.ReactNode]] : []),
