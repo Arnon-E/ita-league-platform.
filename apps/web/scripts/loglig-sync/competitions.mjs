@@ -167,9 +167,18 @@ console.log(`${urls.length} competition(s)
 `);
 
 const docs = [];
+// With --recent, a page of a competition found to be over is not fetched again for 14 days (the page fetches are what makes a daily run take half an hour);
+// ita-ended.json is shared by the live and dev syncs.
+const endedFile = path.resolve(here, '../../.loglig-dump/ita-ended.json');
+let ended = {};
+try { ended = JSON.parse(readFileSync(endedFile, 'utf8')); } catch { /* none remembered yet */ }
+for (const k of Object.keys(ended)) if (daysAgo(ended[k]) >= 14) delete ended[k];
+let skippedKnown = 0;
 for (const url of urls) {
   try {
+    if (recentDays !== Infinity && !only.length && url.url in ended) { skippedKnown++; continue; }
     const d = await readCompetition(url);
+    if (d.skipped === 'finished long ago') ended[url.url] = today;
     if (d.skipped) { console.log(`- skipped (${d.skipped}): ${d.name}`); continue; }
     const matchCount = d.categories.reduce((n, c) => n + c.matches.length, 0);
     const players = new Set(d.categories.flatMap((c) => c.matches.flatMap((m) => [m.a.name, m.b.name])));
@@ -177,6 +186,8 @@ for (const url of urls) {
     docs.push(d);
   } catch (e) { console.warn('  failed', decodeURI(url.url), String(e.message).slice(0, 80)); }
 }
+if (skippedKnown) console.log(`${skippedKnown} competition page(s) not fetched: known to be over`);
+if (push && recentDays !== Infinity && !only.length) { try { writeFileSync(endedFile, JSON.stringify(ended)); } catch { /* fetched again next time */ } }
 // 3) the Loglig app's lists (what the app shows under Youth / Adults / Masters / Daily), read from the same public endpoint the app calls.
 //    Each category carries a TeamId = the id of its public draw page, so this also finds draws the ITA site does not link correctly.
 const APP_API = 'https://loglig.com:8443/api/Union';

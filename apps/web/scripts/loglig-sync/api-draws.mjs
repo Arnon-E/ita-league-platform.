@@ -33,10 +33,11 @@ export function apiBlockedUntil() {
   try { const until = JSON.parse(readFileSync(coolFile, 'utf8')).until || 0; return until > Date.now() ? until : 0; } catch { return 0; }
 }
 // A run has a budget of requests to this API (the 2026-12-14 block came after runs of thousands); past it nothing more is asked and the run goes on with what it has.
-const BUDGET = Number(process.env.LOGLIG_API_BUDGET) || 400;
-// ...and all the runs on this PC together have one per hour (api-hour.json): on 2026-12-14, on a fresh address, about 800 requests inside an hour (two daily-sized dry runs and
-// the live syncs) brought a 429 with a one-hour wait. The real limit is not known; this stays well under that.
-const HOURLY = Number(process.env.LOGLIG_API_HOURLY) || 450;
+const BUDGET = Number(process.env.LOGLIG_API_BUDGET) || 150;
+// ...and all the runs on this PC together have one per hour (api-hour.json): on 2026-12-14 about 800 requests inside an hour on a fresh address brought a 429 with a one-hour wait, and on
+// 2026-12-15 about 300 in 35 minutes (a daily-sized run) one with a five-hour wait. The real limit is not known and may be lower still; a daily run is cut short by this
+// (competitions it does not reach keep what the site has, the live sync covers the ones being played).
+const HOURLY = Number(process.env.LOGLIG_API_HOURLY) || 150;
 const hourFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.loglig-dump/api-hour.json');
 function takeHourly() {
   let h = { at: Date.now(), n: 0 };
@@ -258,6 +259,30 @@ export function bracketOf(draws) {
   return tree.c.length ? { ...tree, ...(main.nodes.some((n) => n.roundCode === 'P34') ? { t: true } : {}) } : null;
 }
 
+const plain = (s) => String(s ?? '').replace(/[‎‏‪-‮]/g, '').replace(/\s+/g, ' ').trim();
+/**
+ * Gives a time to the singles matches the order of play has not scheduled, from the app's day list (GetTennisUnionGames: every game of a day with its time), which
+ * is open and often knows a match's time before the tournament API's order of play does (2026-12-16: 15 of 17 men's qualifiers had a time only there).
+ * categories: the documents of categoryFromApi; games: UnionCompetitionGames of a day. Returns how many matches got a time.
+ */
+export function applyDayList(categories, games, competitionName) {
+  const byPair = new Map();
+  for (const g of games) {
+    if (g.FirstPairPlayerName || g.SecondPairPlayerName || !g.GameTime || plain(g.CompetitionName) !== plain(competitionName)) continue;
+    byPair.set(`${plain(g.CategoryName)}|${[plain(g.FirstPlayerName), plain(g.SecondPlayerName)].sort().join('~')}`, g);
+  }
+  let n = 0;
+  for (const cat of categories) for (const m of cat.matches) {
+    if (!m.unscheduled) continue;
+    const g = byPair.get(`${plain(cat.name)}|${[plain(m.a.name), plain(m.b.name)].sort().join('~')}`);
+    if (!g) continue;
+    m.start = israelToUtc(String(g.GameTime).slice(0, 16));
+    delete m.unscheduled;
+    n++;
+  }
+  return n;
+}
+
 /** All categories of one competition from the API: { name, start, end, categories (singles), doubles }. */
 export async function competitionFromApi(leagueId, maxAgeMs = 0) {
   const key = `competition:${leagueId}`;
@@ -277,6 +302,15 @@ export async function competitionFromApi(leagueId, maxAgeMs = 0) {
     const doc = categoryFromApi(cat, detail, played, planned);
     const into = cat.type === 'doubles' ? doubles : categories;
     if (doc && !into.some((x) => x.name === doc.name)) into.push(doc);
+  }
+  if ([...categories, ...doubles].some((c) => c.matches.some((m) => m.unscheduled))) {
+    for (const day of meta.playDays ?? []) {
+      try {
+        const r = await fetch(`https://loglig.com:8443/api/NewUnion/GetTennisUnionGames/38/${String(day).slice(0, 10)}`, { headers: { accept: 'application/json' } });
+        if (r.ok) applyDayList(categories, (await r.json()).UnionCompetitionGames ?? [], meta.name);
+      } catch { /* the day list is only a help */ }
+      await sleep(150);
+    }
   }
   const result = { name: meta.name, start: String(meta.startDate).slice(0, 10), end: String(meta.endDate).slice(0, 10), categories, doubles };
   cachePut(key, result);

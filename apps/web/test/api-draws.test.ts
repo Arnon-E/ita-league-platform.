@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketOf, cacheGet, cachePut, categoryFromApi, resultKind } from '../scripts/loglig-sync/api-draws.mjs';
+import { applyDayList, bracketOf, cacheGet, cachePut, categoryFromApi, resultKind } from '../scripts/loglig-sync/api-draws.mjs';
 
 const side = (id: number, name: string) => ({ players: [{ id, name, club: null, country: null, seed: null }], seed: null, isBye: false, placeholder: null, from: null });
 const tbd = { players: [], seed: null, isBye: false, placeholder: 'Winner', from: null };
@@ -122,5 +122,27 @@ describe('the shared API cache', () => {
     expect(cacheGet(key, 0)).toBeUndefined();
     expect(cacheGet(key, -1)).toBeUndefined();
     expect(cacheGet(`${key}-other`, 60_000)).toBeUndefined();
+  });
+});
+
+describe('applyDayList', () => {
+  const doc = (matches: unknown[]) => [{ name: 'גברים מוקדמות', matches }] as never;
+  const unscheduled = (a: string, b: string) => ({ a: { name: a }, b: { name: b }, start: '1970-01-01T00:00:00.000Z', unscheduled: true });
+  const game = (a: string, b: string, time: string, extra = {}) => ({ CompetitionName: 'אליפות', CategoryName: 'גברים מוקדמות', FirstPlayerName: a, SecondPlayerName: b, GameTime: time, ...extra });
+
+  it('gives an unscheduled match the time the day list has, whichever way round the players stand and with direction marks in the names', () => {
+    const cats = doc([unscheduled('ניב סלניקיו גפן', 'יונתן קורן')]);
+    const n = applyDayList(cats, [game('‫יונתן קורן‬', '‫ניב סלניקיו גפן‬‎', '2026-12-16T14:30:00')], 'אליפות');
+    expect(n).toBe(1);
+    const m = (cats as any)[0].matches[0];
+    expect(m.start).toBe('2026-12-16T12:30:00.000Z'); // 14:30 Israel winter time
+    expect(m.unscheduled).toBeUndefined();
+  });
+
+  it('leaves alone a match that already has a time, another competition or category, and doubles', () => {
+    const cats = doc([{ ...unscheduled('א', 'ב'), unscheduled: undefined, start: '2026-12-16T08:00:00.000Z' }, unscheduled('ג', 'ד'), unscheduled('ה', 'ו')]);
+    const games = [game('א', 'ב', '2026-12-16T15:00:00'), game('ג', 'ד', '2026-12-16T15:00:00', { CompetitionName: 'אחרת' }), game('ה', 'ו', '2026-12-16T15:00:00', { FirstPairPlayerName: 'ז' })];
+    expect(applyDayList(cats, games, 'אליפות')).toBe(0);
+    expect((cats as any)[0].matches[0].start).toBe('2026-12-16T08:00:00.000Z');
   });
 });
