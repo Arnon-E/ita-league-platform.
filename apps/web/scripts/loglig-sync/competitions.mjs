@@ -153,7 +153,7 @@ async function readCompetition({ url, list }) {
   return {
     kind: 'competition', name: c.name, start: c.start, end: c.end, feeShekel: c.feeShekel, level: levelOf(list, c.name), section: LISTS[list]?.section ?? 'YOUTH', sourceUrl: url,
     registerUrl: c.registerUrl, registrationCloses: c.registrationCloses ? israelToUtc(c.registrationCloses) : null,
-    isDoubles: c.isDoubles, venues: c.venues, contacts: c.contacts, categories: cats, doubles,
+    isDoubles: c.isDoubles, venues: c.venues, contacts: c.contacts, places: c.places, categories: cats, doubles,
   };
 }
 

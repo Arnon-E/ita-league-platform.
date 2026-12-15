@@ -35,6 +35,7 @@ function cleanBracket(x: unknown, depth = 0, count = { n: 0 }): BracketNode | nu
 }
 /** `area` is the region or age group the venue serves ("אזור צפון"), `club` the venue. */
 export interface ContactIn { area: string; club: string; name: string; phone: string }
+export interface PlaceIn { stage: string; dates: string; ages: string; club: string; address: string }
 export interface AcceptanceEvent { label: string; active: number; updated: string | null; players: { draw: string; n: number; name: string; nation: string; born: number | null; rank: string; wtn: string }[] }
 export interface CompetitionIn {
   kind: 'competition'; name: string; start: string; end: string; feeShekel: number; level: 'NATIONAL' | 'REGIONAL' | 'INTERNATIONAL' | 'CIRCUIT' | 'LEAGUE';
@@ -45,6 +46,7 @@ export interface CompetitionIn {
   partial?: boolean;
   /** Who to call at each venue ("פרטי יצירת קשר" on the federation's page): the tournament director. */
   contacts?: ContactIn[];
+  places?: PlaceIn[];
   /** Who is accepted so far, per event (Tennis Europe's acceptance list): shown on the tournament page. */
   acceptance?: AcceptanceEvent[];
   doubles?: DoublesIn[];
@@ -124,6 +126,9 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
   const contacts: ContactIn[] = (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 30)
     .map((c) => ({ area: clean(c?.area, 80), club: clean(c?.club, 120), name: clean(c?.name, 80), phone: clean(c?.phone, 30).replace(/[^\d+\-\s]/g, '').trim() }))
     .filter((c) => c.name || c.phone);
+  const places: PlaceIn[] = (Array.isArray(b.places) ? b.places : []).slice(0, 20)
+    .map((p) => ({ stage: clean(p?.stage, 30), dates: clean(p?.dates, 60), ages: clean(p?.ages, 80), club: clean(p?.club, 120), address: clean(p?.address, 200) }))
+    .filter((p) => p.club);
   const acceptance: AcceptanceEvent[] = (Array.isArray(b.acceptance) ? b.acceptance : []).slice(0, 12).map((a) => ({
     label: clean(a?.label, 40), active: Math.max(0, Number(a?.active) || 0), updated: typeof a?.updated === 'string' && !Number.isNaN(Date.parse(a.updated)) ? new Date(a.updated).toISOString() : null,
     players: (Array.isArray(a?.players) ? a.players : []).slice(0, 300).map((x) => ({ draw: clean(x?.draw, 30), n: Number(x?.n) || 0, name: clean(x?.name, 80), nation: clean(x?.nation, 40), born: Number.isInteger(x?.born) ? (x.born as number) : null, rank: clean(x?.rank, 12), wtn: clean(x?.wtn, 8) })).filter((x) => x.name),
@@ -138,6 +143,7 @@ export function validateCompetitionImport(x: unknown): CompetitionIn {
     venues: (Array.isArray(b.venues) ? b.venues : []).slice(0, 20).map((v) => ({ club: clean(v?.club, 120), address: clean(v?.address, 200) })).filter((v) => v.club),
     categories: cats,
     ...(contacts.length ? { contacts } : {}),
+    ...(places.length ? { places } : {}),
     ...(acceptance.length ? { acceptance } : {}),
     ...(doubles.length ? { doubles } : {}),
     ...(b.resultsOnly ? { resultsOnly: true } : {}),
@@ -203,6 +209,8 @@ export async function importCompetition(db: Db, input: CompetitionIn, now = new 
       sourceUrl: input.sourceUrl || null, registerUrl: input.registerUrl || null, registrationCloses: closes,
       // the app's lists carry no contacts: never blank what the federation's page gave
       ...(input.contacts?.length ? { contacts: input.contacts } : {}),
+      // the places of the stages: replaced whole each run (the federation's page is the authority)
+      ...(input.places?.length ? { places: input.places } : {}),
       // the list is replaced as a whole each run (people drop out and come in)
       ...(input.acceptance?.length ? { acceptance: input.acceptance } : {}),
     };

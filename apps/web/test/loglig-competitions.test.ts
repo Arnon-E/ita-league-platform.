@@ -362,6 +362,17 @@ describe('loglig competition mirror', () => {
     expect(unknown.skipped).toBe(true);
     expect((await db.select().from(schema.tournaments).where(eq(schema.tournaments.name, 'לא קיימת'))).length).toBe(0);
   });
+  it('keeps where each stage and age group is played, so a final split between two cities shows both', async () => {
+    const places = [
+      { stage: 'בית הגמר', dates: '31 בדצמבר 2026 - 4 בינואר 2027', ages: 'בנים/בנות 12', club: 'מרכז הטניס יפו', address: "רח' אד קוץ 6 יפו" },
+      { stage: 'בית הגמר', dates: '31 בדצמבר 2026 - 4 בינואר 2027', ages: 'בנים/בנות 14, 16', club: 'מרכז הטניס חיפה', address: "רח' צביה ויצחק 2 חיפה" },
+      { stage: '', dates: '', ages: '', club: '', address: '' },
+    ];
+    const doc = { kind: 'competition', name: 'סבב זוגות פצול', start: '2026-12-26', end: '2027-01-04', feeShekel: 180, level: 'CIRCUIT', venues: [], places, categories: [{ name: 'בנים 12', source: '', gender: 'MALE', age: 12, format: 'KNOCKOUT', matches: [] }] };
+    await importCompetition(db, validateCompetitionImport(doc), new Date('2026-12-15T08:00:00Z'));
+    const [t] = await db.select().from(schema.tournaments).where(eq(schema.tournaments.name, 'סבב זוגות פצול'));
+    expect(t?.places).toEqual(places.slice(0, 2));
+  });
   it('a competition whose only later match is a mistyped date is finished, not in progress; contacts are kept', async () => {
     const stray = {
       kind: 'competition', name: 'אזורית תאריך שגוי', start: '2026-09-28', end: '2026-10-30', feeShekel: 0, level: 'REGIONAL', venues: [],

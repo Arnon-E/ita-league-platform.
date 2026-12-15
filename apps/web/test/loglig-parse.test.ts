@@ -117,3 +117,24 @@ describe('sameCompetition', () => {
     expect(sameCompetition('אליפות ישראל לנוער', 'אליפות ישראל לנוער סוכות 2026')).toBe(false);
   });
 });
+
+describe('parseCompetitionPage places', () => {
+  const page = `<h1>סבב זוגות</h1>
+    <h2>מוקדמות התחרות</h2><p>מועדי המשחקים: 26 - 27 בדצמבר 2026</p>
+    <p>קטגוריית גיל: כל הגילאים (בנים/בנות 12, 14, 16)</p><p>שם המועדון: מרכז הטניס חיפה</p><p>כתובת: רח' צביה ויצחק 2 חיפה</p>
+    <h2>בית הגמר</h2><p>מועדי המשחקים: 31 בדצמבר 2026 - 4 בינואר 2027</p>
+    <p>קטגורית גיל: בנים/בנות 12</p><p>שם המועדון: מרכז הטניס יפו</p><p>כתובת: רח' אד קוץ 6 יפו</p>
+    <p>קטגורית גיל: בנים/בנות 14, 16</p><p>שם המועדון: מרכז הטניס חיפה</p><p>כתובת: רח' צביה ויצחק 2 חיפה</p>
+    <h2>הגרלות בית הגמר</h2>`;
+
+  it('lists the place of each stage and age group, so a final split between two cities shows both', () => {
+    const { places } = parseCompetitionPage(page);
+    expect(places.map((p: { stage: string; ages: string; club: string }) => [p.stage, p.ages, p.club])).toEqual([
+      ['מוקדמות', 'כל הגילאים (בנים/בנות 12, 14, 16)', 'מרכז הטניס חיפה'],
+      ['בית הגמר', 'בנים/בנות 12', 'מרכז הטניס יפו'],
+      ['בית הגמר', 'בנים/בנות 14, 16', 'מרכז הטניס חיפה'],
+    ]);
+    expect(places[1]!.dates).toBe('31 בדצמבר 2026 - 4 בינואר 2027');
+    expect(places[1]!.address).toBe("רח' אד קוץ 6 יפו");
+  });
+});

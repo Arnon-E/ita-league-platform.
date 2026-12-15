@@ -273,6 +273,8 @@ async function Overview({ d, manage, compact = false, registered = false }: { d:
   const closesIn = t.status === 'REGISTRATION_OPEN' && t.registrationCloses ? Math.ceil((+t.registrationCloses - Date.now()) / 864e5) : null;
   const step = STEP_OF[t.status];
   const contacts = t.contacts ?? [];
+  // a competition whose stages or age groups are played in different places (a final split between two cities): one line per stage and age group
+  const places = (t.places ?? []).length > 1 && new Set((t.places ?? []).map((p) => p.club)).size > 1 ? t.places ?? [] : [];
   // a Tennis Europe event in Israel: its draws, groups and results are on its page for events (the competition here has the details and who is accepted)
   const teEvent = t.sourceUrl?.match(/te\.tournamentsoftware\.com\/tournament\/([0-9a-f-]{36})/i)?.[1]?.toUpperCase() ?? null;
   // a planned ITF junior competition: the draws and results of the event itself are on its page for events (read from world.tennis)
@@ -284,6 +286,17 @@ async function Overview({ d, manage, compact = false, registered = false }: { d:
       <a href={`https://waze.com/ul?q=${encodeURIComponent([venue.city, venue.name].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="waze">
         <u>{[venue.name, venue.city].filter(Boolean).join(', ')}</u> <span className="pill ok" style={{ marginInlineStart: 6 }}>{tt('ניווט ב-Waze')}</span>
       </a>
+    )] as [string, React.ReactNode]] : []),
+    ...(places.length ? [['מקומות', (
+      <div className="grid" style={{ gap: 4 }}>
+        {places.map((p, i) => (
+          <span key={i}>
+            {[p.stage, p.ages].filter(Boolean).join(' · ')}: {' '}
+            <a href={`https://waze.com/ul?q=${encodeURIComponent([p.address, p.club].filter(Boolean).join(' '))}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="waze"><u>{[p.club, p.address].filter(Boolean).join(', ')}</u></a>
+            {p.dates && <span className="muted"> ({p.dates})</span>}
+          </span>
+        ))}
+      </div>
     )] as [string, React.ReactNode]] : []),
     ['סוג', `${tt(LEVEL[t.level] ?? '')} · ${tt(FORMAT[t.format] ?? '')}`],
     ...(t.feeAgorot > 0 ? [['דמי השתתפות', `₪${(t.feeAgorot / 100).toFixed(0)}`] as [string, string]] : []),

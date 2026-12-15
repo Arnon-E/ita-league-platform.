@@ -57,6 +57,20 @@ export function parseCompetitionPage(html, url = '') {
       venues.push({ club: lines[i].replace(/^[^:]*:\s*/, ''), address: (lines[i + 1] ?? '').replace(/^כתובת\s*:\s*/, '') });
     }
   }
+  // where each stage is played: the page has a block per stage ("מוקדמות התחרות", "בית הגמר") with its dates, and under it a place per age group
+  // ("בנים/בנות 12 - מרכז הטניס יפו", "בנים/בנות 14, 16 - מרכז הטניס חיפה"): a competition can be split between two cities
+  const places = [];
+  {
+    let stage = '', dates = '', ages = '';
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^מוקדמות התחרות$/.test(l)) { stage = 'מוקדמות'; dates = ''; ages = ''; }
+      else if (/^בית הגמר$/.test(l)) { stage = 'בית הגמר'; dates = ''; ages = ''; }
+      else if (/^מועדי המשחקיםs*:/.test(l)) dates = l.replace(/^[^:]*:s*/, '').trim();
+      else if (/^קטגור(?:יה|ית|יית) גילs*:/.test(l)) ages = l.replace(/^[^:]*:s*/, '').trim();
+      else if (/^שם המועדוןs*:/.test(l)) places.push({ stage, dates, ages, club: l.replace(/^[^:]*:s*/, '').trim(), address: (lines[i + 1] ?? '').replace(/^כתובתs*:s*/, '').trim() });
+    }
+  }
   // tournament directors: "פרטי יצירת קשר : אתי לוי 54-459-9089" under each venue block (the area / age group, the club, then the contact)
   const contacts = [];
   let area = '', club = '';
@@ -103,7 +117,7 @@ export function parseCompetitionPage(html, url = '') {
     url, name,
     start: starts[0] ?? null, end: ends[ends.length - 1] ?? null, feeShekel: fee, venues,
     categories: found,
-    isDoubles, contacts,
+    isDoubles, contacts, places,
     registrationCloses: deadlines[0] ?? null, registerUrl: form, planned,
   };
 }

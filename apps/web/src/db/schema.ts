@@ -140,6 +140,8 @@ export const tournaments = pgTable('tournaments', {
   /** Players accepted so far, by event ("BS14"), as a federation's own site lists them: [{ label, active, updated, players: [{ draw, n, name, nation, born, rank, wtn }] }]. */
   acceptance: jsonb('acceptance').$type<{ label: string; active: number; updated: string | null; players: { draw: string; n: number; name: string; nation: string; born: number | null; rank: string; wtn: string }[] }[] | null>(),
   contacts: jsonb('contacts').$type<{ area: string; club: string; name: string; phone: string }[]>(),
+  /** Where each stage / age group is played when the federation's page lists more than one place (a final split between two cities). */
+  places: jsonb('places').$type<{ stage: string; dates: string; ages: string; club: string; address: string }[]>(),
   createdAt: createdAt(),
 });
 
