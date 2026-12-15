@@ -84,6 +84,10 @@ function ensureTeamIndex() {
   })();
   return teamIndexReady;
 }
+// (declared before the first competition is read: readDrawPage runs from readCompetition)
+const drawFailures = [];
+let drawBlocked = false;
+let blockedReads = 0; // draw pages not read because Loglig has blocked them (429): waiting ten minutes and running again does not help, so these are not "DRAW PAGE FAILED"
 const apiComps = new Map(); // leagueId -> Promise of the competition's singles categories
 let apiFailures = 0; // reads of the API that failed in this run: a competition that looks empty after one is not remembered as empty
 /** The category the API has for a draw-page id (TeamId), or null: not on the API, a doubles draw, or no draw there yet. `label` is the ita.co.il section ("מוקדמות", "בית הגמר"). */
@@ -224,9 +228,6 @@ function trimOutliers(dates) {
 
 // Draw pages the app lists: a page that does not exist for a season answers HTTP 500/404 (try the next season); anything else (the site down, a timeout,
 // 429/502/503/504) is a failed read and is tried again a few times, then reported loudly: a run that silently saw "no draws" used to push empty competitions.
-const drawFailures = [];
-let drawBlocked = false;
-let blockedReads = 0; // draw pages not read because Loglig has blocked them (429): waiting ten minutes and running again does not help, so these are not "DRAW PAGE FAILED"
 async function readDrawPage(teamId, season, title) {
   if (drawBlocked || pagesBlockedUntil()) { blockedReads++; return null; } // later competitions of the run are partial too; another run's block (live-results, app-new, the dev sync) counts
   const url = `https://loglig.com:2053/LeagueTable/SchedulesForTennisCompetition/${teamId}?seasonId=${season}`;
