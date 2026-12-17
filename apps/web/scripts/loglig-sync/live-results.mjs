@@ -130,6 +130,22 @@ for (const c of apiLists) {
     appendFileSync(path.resolve(here, '../../.loglig-dump/live-probe.log'), `${new Date().toISOString()} ${c.CompetitionTitle}: live ${home?.live?.length ?? 0}, unknown status ${odd.length}\n${JSON.stringify([...(home?.live ?? []).slice(0, 3), ...odd.slice(0, 3)])}\n`);
   }
 }
+// While the tournament API is blocked (a cooldown) the open day list (GetTennisUnionGames, not blocked) still carries every game with its sets: today's and yesterday's singles games of the
+// competitions that are on are sent the same way (the site only fills in a match it has, and only when the score is a finished match).
+if (apiBlockedUntil() && liveComps.length) {
+  const titles = new Set(liveComps.map((x) => x.c.CompetitionTitle));
+  const day = (back) => new Date(Date.now() - back * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  let fromList = 0;
+  for (const d of [day(0), day(1)]) {
+    const list = await getJson(`${API}/NewUnion/GetTennisUnionGames/${UNION}/${d}`, null);
+    for (const g of list?.UnionCompetitionGames ?? []) {
+      if (!titles.has(g.CompetitionName) || !g.FirstPlayerName || !g.SecondPlayerName || g.FirstPairPlayerId || g.SecondPairPlayerId || !g.SetsScores?.length) continue;
+      games.push({ competition: g.CompetitionName, category: g.CategoryName, a: g.FirstPlayerName, b: g.SecondPlayerName, sets: g.SetsScores.map((s) => ({ a: s.FirstPlayerScore, b: s.SecondPlayerScore })) });
+      fromList++;
+    }
+  }
+  console.log(`tournament API blocked: ${fromList} games with scores taken from the day list`);
+}
 console.log(`app results: ${games.length} finished singles matches in the competitions that are on`);
 for (let i = 0; i < games.length && push; i += 1500) {
   const res = await fetch(`${site}/api/sync/loglig`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CRON_SECRET}` }, body: JSON.stringify({ kind: 'live-games', games: games.slice(i, i + 1500) }) });
