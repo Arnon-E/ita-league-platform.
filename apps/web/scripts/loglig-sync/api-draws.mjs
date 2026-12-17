@@ -103,6 +103,12 @@ export async function getJson(url, fallback) {
 
 /** Rounds by distance from the final (parse.mjs koRound: final = 0). P34 is the third-place match, played in the semifinal round. */
 const DEPTH = { F: 0, SF: 1, P34: 1, QF: 2, R16: 3, R32: 4, R64: 5, R128: 6, R256: 7 };
+/** Distance from the last round of a draw: by DEPTH, or for a qualification draw (rounds Q1..Qn, Qn the last) n - k. undefined for a code it does not know. */
+function depthOf(code, draw) {
+  if (DEPTH[code] !== undefined) return DEPTH[code];
+  const q = /^Q(\d+)$/.exec(code ?? '');
+  return q ? Math.max(...draw.nodes.map((n) => Number(/^Q(\d+)$/.exec(n.roundCode ?? '')?.[1] ?? 0))) - Number(q[1]) : undefined;
+}
 
 const names = (side) => (side?.players ?? []).map((p) => String(p.name ?? '').replace(/\s+/g, ' ').trim()).join(' / ');
 const ids = (side) => (side?.players ?? []).map((p) => p.id).sort((a, b) => a - b).join(',');
@@ -150,10 +156,11 @@ function matchDoc(n, when, extra) {
 }
 
 /** Tree position of every node: the order a round's matches are drawn top to bottom, found from the final down through the feeder links. */
-function treeOrder(nodes) {
+function treeOrder(draw) {
+  const nodes = draw.nodes;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const isChild = new Set(nodes.flatMap((n) => [n.parentId1, n.parentId2]).filter(Boolean));
-  const roots = nodes.filter((n) => !isChild.has(n.id) && n.roundCode !== 'P34').sort((x, y) => (DEPTH[x.roundCode] ?? 0) - (DEPTH[y.roundCode] ?? 0));
+  const roots = nodes.filter((n) => !isChild.has(n.id) && n.roundCode !== 'P34').sort((x, y) => (depthOf(x.roundCode, draw) ?? 0) - (depthOf(y.roundCode, draw) ?? 0));
   const order = new Map();
   const walk = (n) => { if (!n || order.has(n.id)) return; for (const c of [n.parentId1, n.parentId2]) walk(byId.get(c)); order.set(n.id, order.size); };
   for (const r of roots) walk(r);
@@ -207,14 +214,14 @@ export function categoryFromApi(cat, detail, played, planned) {
   }
 
   // knockout: the draw tree; a node is a match once both its players are known
-  const nodes = (detail.draw ?? []).flatMap((d) => d.nodes.map((n) => ({ ...n, kind: d.kind })));
+  const nodes = (detail.draw ?? []).flatMap((d) => d.nodes.map((n) => ({ ...n, kind: d.kind, depth: depthOf(n.roundCode, d) })));
   // (singles also keep a match whose other side is still "Winner of ...": the one player known has a next match, with the time Loglig already gave it)
   const oneKnown = (n) => !doubles && half(n) && (n.sideA?.players?.length === 1 || n.sideB?.players?.length === 1);
-  const real = nodes.filter((n) => DEPTH[n.roundCode] !== undefined && ((single(n) && known(n.sideA) && known(n.sideB)) || oneKnown(n)));
+  const real = nodes.filter((n) => n.depth !== undefined && ((single(n) && known(n.sideA) && known(n.sideB)) || oneKnown(n)));
   if (real.length) {
-    const maxDepth = Math.max(...real.map((n) => DEPTH[n.roundCode]));
+    const maxDepth = Math.max(...real.map((n) => n.depth));
     const order = new Map();
-    for (const d of detail.draw) { const o = treeOrder(d.nodes); for (const [id, i] of o) order.set(id, (d.kind === 'main' ? 0 : 100000) + i); }
+    for (const d of detail.draw) { const o = treeOrder(d); for (const [id, i] of o) order.set(id, (d.kind === 'main' ? 0 : 100000) + i); }
     real.sort((x, y) => order.get(x.id) - order.get(y.id));
     // a round's matches in top-to-bottom order: the tree order walks leaves first, so sort within the round
     const byRound = new Map();
@@ -222,7 +229,7 @@ export function categoryFromApi(cat, detail, played, planned) {
     for (const [, list] of byRound) list.sort((x, y) => order.get(x.id) - order.get(y.id));
     for (const n of real) {
       const w = when.get(pairKey(cat.id, n.roundCode, n.sideA, n.sideB));
-      matches.push(matchDoc(n, w, { stage: 'KO', round: maxDepth - DEPTH[n.roundCode] + 1, place: n.kind === 'main' || n.roundCode === 'P34' ? 1 : 2, order: matches.length }));
+      matches.push(matchDoc(n, w, { stage: 'KO', round: maxDepth - n.depth + 1, place: n.kind === 'main' || n.kind === 'qualification' || n.roundCode === 'P34' ? 1 : 2, order: matches.length }));
     }
   }
   if (!matches.length) return null;
