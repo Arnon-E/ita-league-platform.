@@ -64,5 +64,6 @@ export function matchWhen(d: Date | string | null | undefined, kind?: string | n
   const x = new Date(d);
   const date = x.toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' });
   const time = x.toLocaleTimeString('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' });
-  return `${kind ? `${kind} ` : ''}${date} ${time}`;
+  const label = kind === 'EXACT' ? 'St' : kind === 'NOT_BEFORE' ? 'NB' : kind; // the database's schedule kinds read as the cards' short labels
+  return `${label ? `${label} ` : ''}${date} ${time}`;
 }
