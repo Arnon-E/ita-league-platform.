@@ -78,7 +78,7 @@
 ## סנכרון אוטומטי של הפיתוח (מראה של האתר החי)
 
 אותן שתי משימות מתוזמנות שרצות לאתר החי, רק מול אתר הפיתוח (`apps/web`):
-- `run-dev-daily-sync.bat`: יומי ב-06:45, אותם שלבים כמו `run-daily-sync.bat` (דירוג, תחרויות אחרונות, הסרת כפילויות, רשומים, תמונות, ליגות, נתוני אפליקציה, תקנונים).
+- `run-dev-daily-sync.bat`: יומי ב-06:45, אותם שלבים כמו `run-weekly-sync.bat` (דירוג, תחרויות אחרונות, הסרת כפילויות, רשומים, תמונות, ליגות, נתוני אפליקציה, תקנונים).
 - `run-dev-rosters-sync.bat`: כל 10 דקות, אותו דבר כמו `run-rosters-sync.bat` (רשומים, הגרלות ותוצאות חיות).
 - **התקנה:** `powershell -File install-dev-sync.ps1` (משימות "ITA Dev Loglig Sync" ו-"ITA Dev Loglig Rosters"). **הסרה:** `uninstall-dev-sync.ps1`. אינם נוגעים במשימות של האתר החי.
 - **סודות:** הקובץ `%USERPROFILE%\.ita-dev\dev-sync.env` (מחוץ לריפו) עם `CRON_SECRET` של הפיתוח ו-`VERCEL_BYPASS`. הנתונים שנקראים נשמרים ב-`%USERPROFILE%\.ita-dev\dump` ולא ב-`.loglig-dump`, כדי לא להתנגש בריצות של האתר החי.

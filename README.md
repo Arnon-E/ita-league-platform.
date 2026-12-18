@@ -72,4 +72,4 @@ npx tsc --noEmit # typecheck
 ## פריסה
 
 כל push ל-`main` נפרס אוטומטית ל-Vercel. סקריפטי הסנכרון רצים במחשב (Windows Task Scheduler) ושולחים לאתר דרך `/api/sync/loglig` עם `CRON_SECRET`:
-סנכרון יומי ב-06:30 (`run-daily-sync.bat`) ורשומים ותוצאות חיות כל 10 דקות (`run-rosters-sync.bat`).
+סנכרון שבועי, ימי ראשון ב-05:30 (`run-weekly-sync.bat`, כל שלב גם כסקריפט נפרד ב-`apps/web/sync-tasks`) ורשומים ותוצאות חיות כל 10 דקות (`run-rosters-sync.bat`).

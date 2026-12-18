@@ -1,5 +1,5 @@
 @echo off
-rem Daily refresh of the DEVELOPMENT site, the same steps as run-daily-sync.bat does for the live site (docs/dev-environment.md).
+rem Daily refresh of the DEVELOPMENT site, the same steps as run-weekly-sync.bat does for the live site (docs/dev-environment.md).
 rem Secrets (the development CRON_SECRET and the Vercel protection-bypass secret) are read from %USERPROFILE%\.ita-dev\dev-sync.env, never from the repository.
 rem The data it reads goes to %USERPROFILE%\.ita-dev\dump (not .loglig-dump), so it never collides with the live site's runs.
 cd /d "%~dp0"

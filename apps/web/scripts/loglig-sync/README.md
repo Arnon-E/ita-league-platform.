@@ -11,7 +11,7 @@ Where each piece of data comes from, and the rules the import follows: `docs/log
 
 | Task | Installed by | When | What runs | Log |
 |---|---|---|---|---|
-| Daily refresh | `install-daily-sync.bat` | 06:30 | `run-daily-sync.bat`: rankings, competitions (new, upcoming and the last 21 days), dedupe, rosters, photos, leagues, app data, regulations | `.loglig-dump/daily-sync.log` |
+| Weekly refresh | `install-weekly-sync.bat` | Sunday 05:30 | `run-weekly-sync.bat` (each step is its own script in `sync-tasks/`, `sync-tasksun.bat <steps>` runs some): rankings, competitions (new, upcoming and the last 21 days), dedupe, rosters, photos, leagues, app data, regulations | `.loglig-dump/daily-sync.log` |
 | Live | `install-rosters-sync.bat` (`.ps1`) | every 10 minutes | `run-rosters-sync.bat`: competitions new on the Loglig app (hourly), registered players and live draws / results of the competitions that are on | `.loglig-dump/rosters-sync.log` (last run only) |
 
 Both tasks start a run missed while the PC was asleep or off as soon as it is back, also on battery (the daily one also wakes the PC). If the
